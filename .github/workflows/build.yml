@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Validate trainer syntax
-        run: python -m py_compile training/train_nnue.py training/upload_game.py
+        run: python -m py_compile training/train_nnue.py training/upload_game.py training/watch_games.py training/upload_game.py
       - name: Configure CMake
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build UCI engine
