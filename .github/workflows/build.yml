@@ -11,7 +11,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: \${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure
@@ -29,11 +29,26 @@ jobs:
       - name: Package Windows desktop app
         if: runner.os == 'Windows'
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name PeriChess --add-binary "build/Release/perichess.exe;." desktop/perichess_gui.py
-      - name: Upload Windows executable
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        run: choco install innosetup --yes --no-progress
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: '& "$env:ProgramFiles(x86)\\Inno Setup 6\\ISCC.exe" installer/perichess.iss'
+        shell: pwsh
+      - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-Windows
+          name: PeriChess-Installer
+          path: installer-output/PeriChess-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload portable Windows app
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-Portable
           path: dist/PeriChess.exe
           if-no-files-found: error
           retention-days: 30
