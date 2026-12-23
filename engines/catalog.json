@@ -37,6 +37,12 @@
       "description": "Adds persistent transposition table, aspiration windows, PVS, conservative late-move reductions and shallow pruning. Development preview; not benchmarked against Stockfish 13."
     },
     {
+      "version": "2.1.0",
+      "source": "src/main.cpp",
+      "status": "archived",
+      "description": "Adds conservative null-move pruning with check and pawn-only endgame guards. Development preview; not benchmarked against Stockfish 13."
+    },
+    {
       "version": "2.2.0",
       "source": "src/main.cpp",
       "status": "experimental",
