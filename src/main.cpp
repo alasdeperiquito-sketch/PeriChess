@@ -526,8 +526,9 @@ int main(int argc,char**argv){
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);if(ownBook){Move bm=findBookMove(pos);if(bm.from>=0){std::cout<<"bestmove "<<uciMove(bm)<<std::endl;continue;}}int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
   Position snapshot=pos;auto prior=gameHistory;const int workers=threadCount;const uint8_t generation=++currentGeneration;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior,workers,generation](){
    const int maxDepth=std::clamp(depth,1,MAX_PLY-2);
-   // Treat UCI Hash as a shared budget instead of multiplying it by worker count.
-   const size_t workerHashMB=std::max<size_t>(1,hashMB/(size_t)workers);
+   // The tactical-only worker has no TT; divide the Hash budget among search workers.
+   const int searchWorkers=workers>=3?workers-1:workers;
+   const size_t workerHashMB=std::max<size_t>(1,hashMB/(size_t)searchWorkers);
    const uint64_t perWorkerNodes=nodeLimit;
    std::vector<std::thread> helpers;helpers.reserve((size_t)workers-1);std::atomic<uint32_t> sharedRootHint{0};std::atomic<uint64_t> sharedNodes{0};
    for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){
