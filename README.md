@@ -52,6 +52,7 @@ python tests/uci_smoke.py build/perichess
 python tests/nnue_smoke.py build/perichess
 python tests/book_smoke.py build/perichess
 python tests/opponent_threat_smoke.py build/perichess
+python tests/uci_nps_smoke.py build/perichess
 python -m py_compile training/annotate_pgn_stockfish.py training/train_nnue_teacher.py training/analyze_match_blunders.py
 ```
 
