@@ -85,23 +85,161 @@ struct NNUE{
 NNUE network;bool useNNUE=false;
 int evaluate(const Position&p){if(useNNUE&&network.loaded)return network.eval(p);int score=0;for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){char pc=p.b[s];int sign=color(pc),v=value(pc);int center=6-(std::abs(2*fileOf(s)-7)+std::abs(2*rankOf(s)-7))/2;if(lower(pc)=='p')v+=(sign==1?rankOf(s):7-rankOf(s))*5;if(lower(pc)=='n'||lower(pc)=='b')v+=center*4;score+=sign*v;}return p.side*score;}
 struct TTEntry{uint64_t key=0;Move best{};int score=0,depth=-1,bound=0;};
+// Keep the hash table alive across consecutive UCI searches.
+std::vector<TTEntry> globalTT;
 std::mutex outputMutex;
 struct Searcher{
- std::vector<TTEntry>tt;std::array<std::array<Move,2>,MAX_PLY>killers{};int history[2][128][128]{};std::atomic<bool>&stop;std::chrono::steady_clock::time_point deadline{};bool timed=false;uint64_t nodes=0,nodeLimit=0;Move rootBest{};std::vector<uint64_t> repetition;
- explicit Searcher(size_t mb,std::atomic<bool>&s,uint64_t limit,const std::vector<uint64_t>& prior):tt(std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry))),stop(s),nodeLimit(limit),repetition(prior){}
+ std::vector<TTEntry>&tt;std::array<std::array<Move,2>,MAX_PLY>killers{};int history[2][128][128]{};std::atomic<bool>&stop;std::chrono::steady_clock::time_point deadline{};bool timed=false;uint64_t nodes=0,nodeLimit=0;Move rootBest{};std::vector<uint64_t> repetition;
+ explicit Searcher(size_t mb,std::atomic<bool>&s,uint64_t limit,const std::vector<uint64_t>& prior):tt(globalTT),stop(s),nodeLimit(limit),repetition(prior){size_t entries=std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry));if(tt.size()!=entries)tt.assign(entries,TTEntry{});}
  bool stopped(){if(stop.load())return true;if(nodeLimit&&nodes>=nodeLimit){stop.store(true);return true;}if(timed&&((nodes&2047)==0)&&std::chrono::steady_clock::now()>=deadline){stop.store(true);return true;}return false;}
  bool repeated(uint64_t k)const{return std::count(repetition.begin(),repetition.end(),k)>=2;}
  int scoreMove(const Position&p,const Move&m,const Move&ttm,int ply){if(m.from==ttm.from&&m.to==ttm.to&&m.promotion==ttm.promotion)return 2000000;if(m.promotion)return 1000000+value(m.promotion);char c=p.b[m.to];if(m.ep)c=p.side==1?'p':'P';if(c)return 1000000+value(c)*10-value(p.b[m.from]);if(ply<MAX_PLY){for(int k=0;k<2;++k)if(killers[ply][k].from==m.from&&killers[ply][k].to==m.to)return 900000-k;}return history[p.side==1?0:1][m.from][m.to];}
  int qsearch(const Position&p,int alpha,int beta,int ply){if(ply>=MAX_PLY-1)return evaluate(p);if(stopped())return 0;++nodes;uint64_t key=hash(p);if(repeated(key))return 0;repetition.push_back(key);struct PopQ{std::vector<uint64_t>&v;~PopQ(){v.pop_back();}} pop{repetition};bool chk=check(p,p.side);int stand=chk?-INF:evaluate(p);if(!chk){if(stand>=beta)return beta;if(stand>alpha)alpha=stand;}auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;if(!chk)ms.erase(std::remove_if(ms.begin(),ms.end(),[&](const Move&m){return !m.ep&&!m.promotion&&!p.b[m.to];}),ms.end());std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,{},ply)>scoreMove(p,b,{},ply);});for(auto&m:ms){int sc=-qsearch(play(p,m),-beta,-alpha,ply+1);if(sc>=beta)return beta;if(sc>alpha)alpha=sc;}return alpha;}
- int search(const Position&p,int depth,int alpha,int beta,int ply){if(stopped())return 0;++nodes;if(p.half>=100)return 0;if(ply>=MAX_PLY-1)return evaluate(p);if(depth<=0)return qsearch(p,alpha,beta,ply);uint64_t repKey=hash(p);if(repeated(repKey))return 0;repetition.push_back(repKey);struct PopS{std::vector<uint64_t>&v;~PopS(){v.pop_back();}} pop{repetition};uint64_t key=repKey^((uint64_t)std::min(p.half,100)*0x9e3779b97f4a7c15ULL);bool chk=check(p,p.side);if(chk)++depth;TTEntry&e=tt[key%tt.size()];Move ttMove{};if(e.key==key){ttMove=e.best;int v=e.score;if(v>MATE-1000)v-=ply;else if(v< -MATE+1000)v+=ply;if(e.depth>=depth){if(e.bound==0)return v;if(e.bound==1&&v<=alpha)return v;if(e.bound==2&&v>=beta)return v;}}
- int orig=alpha;auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,ttMove,ply)>scoreMove(p,b,ttMove,ply);});int best=-INF;Move bestMove=ms[0];bool first=true;for(auto&m:ms){int sc;if(first){sc=-search(play(p,m),depth-1,-beta,-alpha,ply+1);first=false;}else{sc=-search(play(p,m),depth-1,-alpha-1,-alpha,ply+1);if(!stopped()&&sc>alpha&&sc<beta)sc=-search(play(p,m),depth-1,-beta,-alpha,ply+1);}if(stopped())return 0;if(sc>best){best=sc;bestMove=m;}if(sc>alpha)alpha=sc;if(alpha>=beta){if(!p.b[m.to]&&!m.ep&&!m.promotion&&ply<MAX_PLY){killers[ply][1]=killers[ply][0];killers[ply][0]=m;history[p.side==1?0:1][m.from][m.to]+=depth*depth;}break;}}
- e={key,bestMove,best,depth,(best<=orig?1:(best>=beta?2:0))};if(best>MATE-1000)e.score+=ply;else if(best< -MATE+1000)e.score-=ply;return best;
+ int search(const Position&p,int depth,int alpha,int beta,int ply){
+  if(stopped())return 0;
+  ++nodes;
+  if(p.half>=100)return 0;
+  if(ply>=MAX_PLY-1)return evaluate(p);
+  if(depth<=0)return qsearch(p,alpha,beta,ply);
+  uint64_t repKey=hash(p);
+  if(repeated(repKey))return 0;
+  repetition.push_back(repKey);
+  struct PopS{std::vector<uint64_t>&v;~PopS(){v.pop_back();}} pop{repetition};
+  uint64_t key=repKey^((uint64_t)std::min(p.half,100)*0x9e3779b97f4a7c15ULL);
+  bool chk=check(p,p.side);
+  if(chk)++depth;
+  const int originalAlpha=alpha;
+  TTEntry&e=tt[key%tt.size()];
+  Move ttMove{};
+  if(e.key==key){
+   ttMove=e.best;
+   int cached=e.score;
+   if(cached>MATE-1000)cached-=ply;else if(cached< -MATE+1000)cached+=ply;
+   if(e.depth>=depth){
+    if(e.bound==0)return cached;
+    if(e.bound==1&&cached<=alpha)return cached;
+    if(e.bound==2&&cached>=beta)return cached;
+   }
+  }
+  const int staticEval=chk?-INF:evaluate(p);
+  if(!chk&&depth<=3&&beta<MATE-1000&&staticEval-110*depth>=beta)return staticEval;
+  auto ms=legal(p);
+  if(ms.empty())return chk?-MATE+ply:0;
+  std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){
+   return scoreMove(p,a,ttMove,ply)>scoreMove(p,b,ttMove,ply);
+  });
+  int best=-INF;
+  Move bestMove=ms[0];
+  int searched=0;
+  for(const Move&m:ms){
+   const bool capture=p.b[m.to]!=0||m.ep;
+   const bool quiet=!capture&&!m.promotion;
+   if(!chk&&searched>0&&depth<=2&&quiet&&staticEval+120*depth<=alpha)continue;
+   const Position child=play(p,m);
+   int score;
+   if(searched==0){
+    score=-search(child,depth-1,-beta,-alpha,ply+1);
+   }else{
+    int reduction=0;
+    if(!chk&&depth>=3&&searched>=3&&quiet){
+     reduction=1;
+     if(depth>=6&&searched>=6)reduction=2;
+     reduction=std::min(reduction,std::max(0,depth-2));
+    }
+    score=-search(child,depth-1-reduction,-alpha-1,-alpha,ply+1);
+    if(!stopped()&&reduction>0&&score>alpha)
+     score=-search(child,depth-1,-alpha-1,-alpha,ply+1);
+    if(!stopped()&&score>alpha&&score<beta)
+     score=-search(child,depth-1,-beta,-alpha,ply+1);
+   }
+   if(stopped())return 0;
+   ++searched;
+   if(score>best){best=score;bestMove=m;}
+   if(score>alpha)alpha=score;
+   if(alpha>=beta){
+    if(quiet&&ply<MAX_PLY){
+     killers[ply][1]=killers[ply][0];
+     killers[ply][0]=m;
+     int&h=history[p.side==1?0:1][m.from][m.to];
+     h=std::min(1000000,h+depth*depth);
+    }
+    break;
+   }
+  }
+  if(searched==0)best=staticEval;
+  if(e.key==key||e.key==0||e.depth<=depth){
+   int stored=best;
+   if(stored>MATE-1000)stored+=ply;else if(stored< -MATE+1000)stored-=ply;
+   e={key,bestMove,stored,depth,(best<=originalAlpha?1:(best>=beta?2:0))};
+  }
+  return best;
  }
  Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite){
-  auto root=legal(p);if(root.empty())return{};rootBest=root[0];uint64_t rootKey=hash(p);if(!repetition.empty()&&repetition.back()==rootKey)repetition.pop_back();repetition.push_back(rootKey);timed=false;
-  if(moveTime>0){timed=true;deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(moveTime);}
-  else if(!infinite&&(wtime>=0||btime>=0)){int t=p.side==1?wtime:btime,inc=p.side==1?winc:binc;if(t>=0){int budget=std::max(10,t/(movestogo>0?movestogo:30)+inc*3/4);budget=std::min(budget,std::max(10,t/3));timed=true;deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);}}
-  for(int d=1;d<=maxDepth&&!stopped();++d){int alpha=-INF,beta=INF;Move candidate=rootBest;for(auto&m:root){int sc=-search(play(p,m),d-1,-beta,-alpha,1);if(stopped())break;if(sc>alpha){alpha=sc;candidate=m;}}if(!stopped()){rootBest=candidate;auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();(void)ms;{std::lock_guard<std::mutex>g(outputMutex);std::cout<<"info depth "<<d<<" score cp "<<alpha<<" nodes "<<nodes<<" time "<<std::max<long long>(1,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count())<<" pv "<<uciMove(rootBest)<<std::endl;}}}
+  auto root=legal(p);
+  if(root.empty())return{};
+  rootBest=root[0];
+  uint64_t rootKey=hash(p);
+  if(!repetition.empty()&&repetition.back()==rootKey)repetition.pop_back();
+  repetition.push_back(rootKey);
+  timed=false;
+  if(moveTime>0){
+   timed=true;
+   deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(moveTime);
+  }else if(!infinite&&(wtime>=0||btime>=0)){
+   int remaining=p.side==1?wtime:btime;
+   int increment=p.side==1?winc:binc;
+   if(remaining>=0){
+    int budget=std::max(10,remaining/(movestogo>0?movestogo:30)+increment*3/4);
+    budget=std::min(budget,std::max(10,remaining/3));
+    timed=true;
+    deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);
+   }
+  }
+  int previousScore=0;
+  bool havePrevious=false;
+  for(int d=1;d<=maxDepth&&!stopped();++d){
+   int delta=28;
+   int alpha=havePrevious?std::max(-INF,previousScore-delta):-INF;
+   int beta=havePrevious?std::min(INF,previousScore+delta):INF;
+   while(!stopped()){
+    auto ordered=root;
+    std::stable_sort(ordered.begin(),ordered.end(),[&](const Move&a,const Move&b){
+     return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);
+    });
+    int rootAlpha=alpha;
+    int best=-INF;
+    Move candidate=rootBest;
+    int searched=0;
+    for(const Move&m:ordered){
+     const Position child=play(p,m);
+     int score;
+     if(searched==0)score=-search(child,d-1,-beta,-rootAlpha,1);
+     else{
+      score=-search(child,d-1,-rootAlpha-1,-rootAlpha,1);
+      if(!stopped()&&score>rootAlpha&&score<beta)
+       score=-search(child,d-1,-beta,-rootAlpha,1);
+     }
+     if(stopped())break;
+     ++searched;
+     if(score>best){best=score;candidate=m;}
+     if(score>rootAlpha)rootAlpha=score;
+    }
+    if(stopped())break;
+    if(best<=alpha&&alpha>-INF){delta*=2;alpha=std::max(-INF,best-delta);continue;}
+    if(best>=beta&&beta<INF){delta*=2;beta=std::min(INF,best+delta);continue;}
+    rootBest=candidate;
+    previousScore=best;
+    havePrevious=true;
+    auto elapsed=std::max<long long>(1,std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now()-started).count());
+    {
+     std::lock_guard<std::mutex>g(outputMutex);
+     std::cout<<"info depth "<<d<<" score cp "<<best<<" nodes "<<nodes
+              <<" time "<<elapsed<<" pv "<<uciMove(rootBest)<<std::endl;
+    }
+    break;
+   }
+  }
   return rootBest;
  }
  std::chrono::steady_clock::time_point started;
@@ -115,10 +253,10 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 1.0.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 2.0.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
- else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
- else if(cmd=="ucinewgame"){stopAndJoin();loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
+ else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
+ else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
  else if(cmd=="position"){stopAndJoin();std::string kind;in>>kind;Position cand;bool ok=false;if(kind=="startpos")ok=loadFen(cand,START_FEN);else if(kind=="fen"){std::string fen,part;for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;}ok=loadFen(cand,fen);}if(ok){std::vector<uint64_t> history;history.push_back(hash(cand));std::string tok;if(in>>tok&&tok=="moves")while(in>>tok){if(!applyUciMove(cand,tok)){ok=false;break;}history.push_back(hash(cand));}if(ok){pos=cand;gameHistory=std::move(history);}}}
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
   Position snapshot=pos;auto prior=gameHistory;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior](){Searcher s(hashMB,stopSearch,nodeLimit,prior);s.started=std::chrono::steady_clock::now();Move m=s.run(snapshot,std::clamp(depth,1,MAX_PLY-2),mt,wt,bt,wi,bi,mtg,infinite);std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;});}
