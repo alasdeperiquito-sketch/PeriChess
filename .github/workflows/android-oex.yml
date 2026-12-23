@@ -4,7 +4,7 @@ on:
   push:
     branches: [ architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2 ]
   pull_request:
-    branches: [ architecture-2.0 ]
+    branches: [ architecture-2.0, perichess-2.1 ]
   workflow_dispatch:
 
 jobs:
