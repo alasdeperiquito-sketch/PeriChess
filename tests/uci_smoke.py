@@ -39,6 +39,15 @@ try:
     if len(best) < 2 or best[1] == "0000":
         raise RuntimeError(f"Unexpected bestmove: {output[-1]}")
     print("UCI handshake, Clear Hash, new-game reset and depth-5 search: OK (" + best[1] + ")")
+
+    # Near the fifty-move threshold, search must still return a legal move.
+    send("position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 99 1")
+    send("go depth 4")
+    endgame_output = wait_for("bestmove", timeout=60)
+    near_draw_best = endgame_output[-1].split()
+    if len(near_draw_best) < 2 or near_draw_best[1] == "0000":
+        raise RuntimeError(f"Unexpected bestmove near the fifty-move threshold: {endgame_output[-1]}")
+    print("Search near the fifty-move threshold: OK (" + near_draw_best[1] + ")")
 finally:
     try:
         send("quit")
