@@ -186,7 +186,7 @@ def save_nnue(model: PeriChessNNUE, output: Path, metadata: dict[str, Any]) -> N
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train an original PeriChess NNUE-style evaluation network.")
     parser.add_argument("--api", default=os.getenv("PERICHESS_LEARNING_API", DEFAULT_API))
-    parser.add_argument("--engine-version", default="all", help="Recorded PeriChess version label for metadata")
+    parser.add_argument("--engine-version", default="all", help="Train only on this recorded engine version; use all for every version")
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--learning-rate", type=float, default=0.001)
@@ -209,6 +209,9 @@ def main() -> int:
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)
         return 1
+
+    if args.engine_version != "all":
+        games = [game for game in games if game.get("engine_version") == args.engine_version]
 
     samples, completed_games = build_samples(games)
     unique_games = sorted({sample[0] for sample in samples})
