@@ -8,6 +8,13 @@ on:
       - "tests/stockfish_match.py"
       - ".github/workflows/stockfish-match-2.yml"
 
+  pull_request:
+    branches: [ perichess-2.1 ]
+    paths:
+      - "src/main.cpp"
+      - "tests/stockfish_match.py"
+      - ".github/workflows/stockfish-match-2.yml"
+
 permissions:
   contents: read
 
