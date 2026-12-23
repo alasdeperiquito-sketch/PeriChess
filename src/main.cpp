@@ -534,8 +534,10 @@ int main(int argc,char**argv){
     auto seeds=legal(snapshot);
     if(i==2){
      // Tactical-defense specialist: rank root moves by opponent reply exposure and SEE.
+     if(!threatAnalysis)return;
      int bestScore=-INF;Move safest{};
      for(const Move& candidate:seeds){
+      if(stopSearch.load(std::memory_order_relaxed))return;
       const Position child=play(snapshot,candidate);
       int score=-predictedOpponentThreatPenalty(child,snapshot.side);
       if(snapshot.b[candidate.to]||candidate.ep)score+=staticExchange(snapshot,candidate);
