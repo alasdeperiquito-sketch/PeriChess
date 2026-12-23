@@ -16,6 +16,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -110,6 +111,21 @@ struct NNUE{
  float h[32];for(int i=0;i<32;++i){float z=hb[i];for(int j=0;j<64;++j)z+=hw[i*64+j]*a[j];h[i]=std::max(0.0f,z);}float out=ob;for(int i=0;i<32;++i)out+=ow[i]*h[i];return (int)std::lround(std::tanh(out)*1000.0f);}
 };
 NNUE network;bool useNNUE=false;
+// Optional human-curated opening book: one line per entry: <hex-zobrist> <uci-move> <weight>.
+std::vector<std::tuple<uint64_t,std::string,int>> openingBook;
+bool ownBook=false;
+bool loadOpeningBook(const std::string& path){
+ openingBook.clear();std::ifstream in(path);if(!in)return false;std::string line;
+ while(std::getline(in,line)){if(line.empty()||line[0]=='#')continue;std::istringstream row(line);std::string key,move;int weight=1;if(!(row>>key>>move>>weight))continue;
+  try{uint64_t k=std::stoull(key,nullptr,16);if(move.size()>=4&&move.size()<=5&&weight>0)openingBook.emplace_back(k,move,weight);}catch(...){}
+ }
+ return !openingBook.empty();
+}
+Move findBookMove(const Position& p){
+ std::vector<std::pair<Move,int>> choices;uint64_t k=hash(p);auto moves=legal(p);
+ for(const auto& entry:openingBook){if(std::get<0>(entry)!=k)continue;for(const Move&m:moves)if(uciMove(m)==std::get<1>(entry))choices.push_back({m,std::get<2>(entry)});}
+ if(choices.empty())return{};int total=0;for(auto&x:choices)total+=x.second;static thread_local std::mt19937 rng{0x50455249};std::uniform_int_distribution<int>d(1,total);int pick=d(rng);for(auto&x:choices){pick-=x.second;if(pick<=0)return x.first;}return choices.back().first;
+}
 int evaluate(const Position&p){
  if(useNNUE&&network.loaded)return network.eval(p);
  int mg=0,eg=0,phase=0;
@@ -195,6 +211,14 @@ struct Searcher{
  explicit Searcher(size_t mb,std::atomic<bool>&s,uint64_t limit,const std::vector<uint64_t>& prior):tt(globalTT),stop(s),nodeLimit(limit),repetition(prior){size_t entries=std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry));if(tt.size()!=entries)tt.assign(entries,TTEntry{});}
  bool stopped(){if(stop.load())return true;if(nodeLimit&&nodes>=nodeLimit){stop.store(true);return true;}if(timed&&((nodes&2047)==0)&&std::chrono::steady_clock::now()>=deadline){stop.store(true);return true;}return false;}
  bool repeated(uint64_t k)const{return std::count(repetition.begin(),repetition.end(),k)>=2;}
+ int moveSafetyPenalty(const Position&p,const Move&m) const {
+  if(p.b[m.to]||m.ep||m.promotion)return 0;
+  Position child=play(p,m);char moved=child.b[m.to];
+  if(!attacked(child,m.to,-p.side))return 0;
+  // Ordering hint only: search still decides whether a seemingly loose move is tactically sound.
+  const int defended=attacked(child,m.to,p.side)?1:0;
+  return defended?value(moved)*2:value(moved)*5+180;
+ }
  int scoreMove(const Position&p,const Move&m,const Move&ttm,int ply){
   if(m.from==ttm.from&&m.to==ttm.to&&m.promotion==ttm.promotion)return 2000000;
   char victim=p.b[m.to];
@@ -207,7 +231,7 @@ struct Searcher{
    for(int k=0;k<2;++k)
     if(killers[ply][k].from==m.from&&killers[ply][k].to==m.to)return 900000-k;
   }
-  return history[p.side==1?0:1][m.from][m.to];
+  return history[p.side==1?0:1][m.from][m.to]-moveSafetyPenalty(p,m)*8;
  }
  int qsearch(const Position&p,int alpha,int beta,int ply){if(ply>=MAX_PLY-1)return evaluate(p);if(stopped())return 0;++nodes;uint64_t key=hash(p);if(repeated(key))return 0;repetition.push_back(key);struct PopQ{std::vector<uint64_t>&v;~PopQ(){v.pop_back();}} pop{repetition};bool chk=check(p,p.side);int stand=chk?-INF:evaluate(p);if(!chk){if(stand>=beta)return beta;if(stand>alpha)alpha=stand;}auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;if(!chk)ms.erase(std::remove_if(ms.begin(),ms.end(),[&](const Move&m){return !m.ep&&!m.promotion&&!p.b[m.to];}),ms.end());std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,{},ply)>scoreMove(p,b,{},ply);});for(auto&m:ms){int sc=-qsearch(play(p,m),-beta,-alpha,ply+1);if(sc>=beta)return beta;if(sc>alpha)alpha=sc;}return alpha;}
  int search(const Position&p,int depth,int alpha,int beta,int ply,bool allowNull=true){
@@ -376,12 +400,12 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 3.1.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 3.1.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
- else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
+ else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
  else if(cmd=="position"){stopAndJoin();std::string kind;in>>kind;Position cand;bool ok=false;if(kind=="startpos")ok=loadFen(cand,START_FEN);else if(kind=="fen"){std::string fen,part;for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;}ok=loadFen(cand,fen);}if(ok){std::vector<uint64_t> history;history.push_back(hash(cand));std::string tok;if(in>>tok&&tok=="moves")while(in>>tok){if(!applyUciMove(cand,tok)){ok=false;break;}history.push_back(hash(cand));}if(ok){pos=cand;gameHistory=std::move(history);}}}
- else if(cmd=="go"){stopAndJoin();stopSearch.store(false);int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
+ else if(cmd=="go"){stopAndJoin();stopSearch.store(false);if(ownBook){Move bm=findBookMove(pos);if(bm.from>=0){std::cout<<"bestmove "<<uciMove(bm)<<std::endl;continue;}}int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
   Position snapshot=pos;auto prior=gameHistory;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior](){Searcher s(hashMB,stopSearch,nodeLimit,prior);s.started=std::chrono::steady_clock::now();Move m=s.run(snapshot,std::clamp(depth,1,MAX_PLY-2),mt,wt,bt,wi,bi,mtg,infinite);std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;});}
  else if(cmd=="stop")stopAndJoin();
  else if(cmd=="quit"){stopAndJoin();break;}
