@@ -1,12 +1,12 @@
 # PeriChess Engine
 
-## PeriChess 3.0.0 — experimental strength branch
+## PeriChess 4.0.0 — experimental strength branch
 
 PeriChess is an independently developed C++20 UCI/OEX chess engine. This repository focuses on the engine, search, evaluation, regression tests and offline training tools; it does not include a chess GUI.
 
 ### Search tree
 
-The engine already uses a minimax/negamax search tree with alpha-beta pruning. PeriChess 3.0 retains iterative deepening, principal-variation search (PVS), aspiration windows, transposition-table caching, quiescence search, late-move reductions, conservative null-move pruning, killer/history ordering and MVV-LVA capture ordering. This is the tree-search approach sometimes described as a family tree: each candidate move creates a child position, the opponent's replies create grandchildren, and alpha-beta bounds prune branches that cannot change the decision.
+The engine already uses a minimax/negamax search tree with alpha-beta pruning. PeriChess 4.0 retains iterative deepening, principal-variation search (PVS), aspiration windows, transposition-table caching, quiescence search, late-move reductions, conservative null-move pruning, killer/history ordering and MVV-LVA capture ordering. This is the tree-search approach sometimes described as a family tree: each candidate move creates a child position, the opponent's replies create grandchildren, and alpha-beta bounds prune branches that cannot change the decision.
 
 ### Evaluation upgrade
 
@@ -31,6 +31,8 @@ The executable is `build/perichess` (Linux/macOS) or `build/Release/perichess.ex
 - `UseNNUE`: enable a successfully loaded PeriChess PCNNUE01 network.
 - `EvalFile`: path to a compatible `.nnue` file.
 - `Clear Hash`: clear the persistent transposition table.
+- `OwnBook`: enable the optional weighted opening book.
+- `BookFile`: load a weighted opening book text file.
 
 Without a valid NNUE file, the engine uses the new classical evaluator.
 
@@ -40,6 +42,7 @@ Without a valid NNUE file, the engine uses the new classical evaluator.
 python tests/perft_smoke.py build/perichess
 python tests/uci_smoke.py build/perichess
 python tests/nnue_smoke.py build/perichess
+python tests/book_smoke.py build/perichess
 ```
 
 CI builds Linux and Windows engines, validates trainer syntax, checks legal move generation/perft, UCI search and NNUE loading. Android CI packages the UCI/OEX engine for four ABIs.
@@ -52,7 +55,7 @@ Do not blindly add duplicates or treat every position as an equally good target.
 
 ## Android
 
-The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 3.0.0 uses versionCode 30.
+The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.0.0 uses versionCode 40.
 
 ## Benchmark status
 
@@ -61,6 +64,6 @@ A 40-game, color-balanced Stockfish 13 benchmark is configured at equal 2-second
 
 ## PeriChess 4.0 development branch
 
-The branch perichess-4.0-complete-roadmap contains the first integration steps toward the full strength-upgrade list. It adds attacked-destination safety ordering, passed-pawn king-distance terms in endgames, and an optional weighted opening-book interface. See docs/PERI_CHESS_4_ROADMAP.md for a clear implemented-versus-pending checklist and docs/OPENING_BOOK.md for the book format.
+The branch perichess-4.0-complete-roadmap integrates SEE-aware move ordering, attacked-destination safety ordering, passed-pawn king-distance terms in endgames, and an optional weighted opening-book interface. The opening book is optional and disabled by default; see docs/OPENING_BOOK.md for its format. See docs/PERI_CHESS_4_ROADMAP.md for a clear implemented-versus-pending checklist and docs/OPENING_BOOK.md for the book format.
 
 Important: the branch is still based on the 0x88 board and single-threaded search. Bitboards, parallel search, a full tactical-motif detector, tablebase integration, and Stockfish teacher-labelled NNUE training are not yet complete. The engine must pass CI and controlled matches before any strength claim or release.
