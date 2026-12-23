@@ -413,16 +413,6 @@ struct Searcher{
   auto root=legal(p);
   if(root.empty())return{};
   rootBest=preferredRoot.from>=0?preferredRoot:root[0];
-  std::vector<std::pair<Move,int>> rootThreats;
-  if(forecast&&threatAnalysis){rootThreats.reserve(root.size());for(const Move& m:root)rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});}
-  auto threatFor=[&](const Move& m){
-   for(const auto& item:rootThreats)
-    if(item.first.from==m.from&&item.first.to==m.to&&item.first.promotion==m.promotion)return item.second;
-   return 0;
-  };
-  uint64_t rootKey=hash(p);
-  if(!repetition.empty()&&repetition.back()==rootKey)repetition.pop_back();
-  repetition.push_back(rootKey);
   timed=false;
   if(moveTime>0){
    timed=true;
@@ -437,6 +427,16 @@ struct Searcher{
     deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);
    }
   }
+  std::vector<std::pair<Move,int>> rootThreats;
+  if(forecast&&threatAnalysis){rootThreats.reserve(root.size());for(const Move& m:root){if(stopped())break;rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});}}
+  auto threatFor=[&](const Move& m){
+   for(const auto& item:rootThreats)
+    if(item.first.from==m.from&&item.first.to==m.to&&item.first.promotion==m.promotion)return item.second;
+   return 0;
+  };
+  uint64_t rootKey=hash(p);
+  if(!repetition.empty()&&repetition.back()==rootKey)repetition.pop_back();
+  repetition.push_back(rootKey);
   int previousScore=0;
   bool havePrevious=false;
   for(int d=1;d<=maxDepth&&!stopped();++d){
