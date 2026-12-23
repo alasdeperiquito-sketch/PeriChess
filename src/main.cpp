@@ -67,7 +67,7 @@ std::vector<Move> pseudo(const Position&p){
 }
 std::vector<Move> legal(const Position&p){std::vector<Move>v;for(auto&m:pseudo(p)){auto n=play(p,m);if(!check(n,p.side))v.push_back(m);}return v;}
 std::string uciMove(const Move&m){std::string s=sqName(m.from)+sqName(m.to);if(m.promotion)s+=m.promotion;return s;}
-bool apply(Position&p,const std::string&s){for(auto&m:legal(p))if(uciMove(m)==s){p=play(p,m);return true;}return false;}
+bool applyUciMove(Position&p,const std::string&s){for(auto&m:legal(p))if(uciMove(m)==s){p=play(p,m);return true;}return false;}
 int value(char p){switch(lower(p)){case'p':return 100;case'n':return 320;case'b':return 335;case'r':return 500;case'q':return 900;default:return 0;}}
 uint64_t splitmix(uint64_t&x){uint64_t z=(x+=0x9e3779b97f4a7c15ULL);z=(z^(z>>30))*0xbf58476d1ce4e5b9ULL;z=(z^(z>>27))*0x94d049bb133111ebULL;return z^(z>>31);}
 struct Zobrist{uint64_t piece[12][128]{},side=0,castle[16]{},ep[128]{};Zobrist(){uint64_t s=0x5045524943484553ULL;for(auto&r:piece)for(auto&x:r)x=splitmix(s);side=splitmix(s);for(auto&x:castle)x=splitmix(s);for(auto&x:ep)x=splitmix(s);}};
@@ -76,7 +76,7 @@ int pieceIndex(char p){std::string x="PNBRQKpnbrqk";auto q=x.find(p);return q==s
 uint64_t hash(const Position&p){uint64_t h=Z.castle[p.castle];for(int s=0;s<128;++s)if(valid(s)&&p.b[s])h^=Z.piece[pieceIndex(p.b[s])][s];if(p.side==-1)h^=Z.side;if(p.ep>=0)h^=Z.ep[p.ep];return h;}
 struct NNUE{
  bool loaded=false;std::array<float,768*64> emb{};std::array<float,32*64> hw{};std::array<float,32> hb{};std::array<float,32> ow{};float ob=0;
- bool load(const std::string&path){std::ifstream f(path,std::ios::binary);if(!f)return false;char magic[8];uint32_t h[4]{};f.read(magic,8);f.read((char*)h,16);if(!f||std::memcmp(magic,"PCNNUE01",8)||h[0]!=1||h[1]!=768||h[2]!=64||h[3]!=32)return false;
+ bool load(const std::string&path){loaded=false;std::ifstream f(path,std::ios::binary);if(!f)return false;char magic[8];uint32_t h[4]{};f.read(magic,8);f.read((char*)h,16);if(!f||std::memcmp(magic,"PCNNUE01",8)||h[0]!=1||h[1]!=768||h[2]!=64||h[3]!=32)return false;
  f.read((char*)emb.data(),sizeof(emb));f.read((char*)hw.data(),sizeof(hw));f.read((char*)hb.data(),sizeof(hb));f.read((char*)ow.data(),sizeof(ow));f.read((char*)&ob,sizeof(ob));if(!f)return false;char extra;if(f.read(&extra,1))return false;loaded=true;return true;}
  int eval(const Position&p)const{float a[64]{};for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){int pi=pieceIndex(p.b[s]);int rel=(p.side==1?pi:(pi<6?pi+6:pi-6));int sq=p.side==1?s:((7-rankOf(s))*8+fileOf(s));const float*r=&emb[rel*64+sq];for(int j=0;j<64;++j)a[j]+=r[j];}
  float h[32];for(int i=0;i<32;++i){float z=hb[i];for(int j=0;j<64;++j)z+=hw[i*64+j]*a[j];h[i]=std::max(0.0f,z);}float out=ob;for(int i=0;i<32;++i)out+=ow[i]*h[i];return (int)std::lround(std::tanh(out)*1000.0f);}
@@ -116,7 +116,7 @@ int main(int argc,char**argv){
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();loadFen(pos,START_FEN);}
- else if(cmd=="position"){stopAndJoin();std::string kind;in>>kind;Position cand;bool ok=false;if(kind=="startpos")ok=loadFen(cand,START_FEN);else if(kind=="fen"){std::string fen,part;for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;}ok=loadFen(cand,fen);}if(ok){std::string tok;if(in>>tok&&tok=="moves")while(in>>tok)if(!apply(cand,tok)){ok=false;break;}if(ok)pos=cand;}}
+ else if(cmd=="position"){stopAndJoin();std::string kind;in>>kind;Position cand;bool ok=false;if(kind=="startpos")ok=loadFen(cand,START_FEN);else if(kind=="fen"){std::string fen,part;for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;}ok=loadFen(cand,fen);}if(ok){std::string tok;if(in>>tok&&tok=="moves")while(in>>tok)if(!applyUciMove(cand,tok)){ok=false;break;}if(ok)pos=cand;}}
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes"){uint64_t ignored;in>>ignored;}}
   Position snapshot=pos;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB](){Searcher s(hashMB,stopSearch);s.started=std::chrono::steady_clock::now();Move m=s.run(snapshot,std::clamp(depth,1,MAX_PLY-2),mt,wt,bt,wi,bi,mtg,infinite);std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;});}
  else if(cmd=="stop")stopAndJoin();
