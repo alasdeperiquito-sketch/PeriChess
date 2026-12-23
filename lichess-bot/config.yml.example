@@ -1,0 +1,50 @@
+# Copy this file to config.yml inside your lichess-bot installation folder.
+# Never commit your real Lichess token. Set LICHESS_BOT_TOKEN as an environment variable.
+token: "xxxxxxxxxxxxxxxxxxxxxxxx"
+url: "https://lichess.org/"
+
+engine:
+  dir: "./engines/"
+  name: "PeriChess.exe"
+  debug: true
+  working_dir: ""
+  protocol: "uci"
+  ponder: false
+  uci_options:
+    Hash: 128
+    UseNNUE: false
+
+abort_time: 30
+fake_think_time: false
+rate_limiting_delay: 100
+move_overhead: 2500
+max_takebacks_accepted: 0
+quit_after_all_games_finish: true
+
+challenge:
+  concurrency: 1
+  games_reserved_for_humans: 0
+  sort_by: "first"
+  preference: "human"
+  accept_bot: false
+  only_bot: false
+  max_increment: 10
+  min_increment: 0
+  max_base: 600
+  min_base: 180
+  max_days: 0
+  min_days: 0
+  variants:
+    - standard
+  time_controls:
+    - rapid
+  modes:
+    - casual
+
+matchmaking:
+  allow_matchmaking: false
+  allow_during_games: false
+
+greeting:
+  hello: "Hi! I'm PeriChess. Good game!"
+  goodbye: "Good game!"

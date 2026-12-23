@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(PeriChess VERSION 0.3.0 LANGUAGES CXX)
+project(PeriChess VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,4 +17,9 @@ if(MSVC)
   target_compile_options(perichess PRIVATE /W4 /permissive-)
 else()
   target_compile_options(perichess PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(ANDROID)
+  # Android 15+ devices may use 16 KiB memory pages.
+  target_link_options(perichess PRIVATE "-Wl,-z,max-page-size=16384")
 endif()
