@@ -25,6 +25,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+      - name: Set up Python for trainer syntax check
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate NNUE trainer syntax
+        run: python -m py_compile training/train_nnue.py
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build engine
