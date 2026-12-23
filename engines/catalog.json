@@ -1,7 +1,7 @@
 {
   "product": "PeriChess",
   "catalogVersion": 1,
-  "defaultEngine": "0.3.0",
+  "defaultEngine": "1.0.0",
   "engines": [
     {
       "version": "0.1.0",
@@ -21,17 +21,44 @@
       "version": "0.3.0",
       "source": "engines/v0.3.0/main.cpp",
       "originCommit": "dc7bf7d23b9604eb56175b94766ae5d7e2f4b1c9",
-      "status": "current",
+      "status": "archived",
       "description": "Adds quiescence search, iterative deepening and move ordering."
+    },
+    {
+      "version": "1.0.0",
+      "source": "src/main.cpp",
+      "status": "experimental",
+      "description": "Adds Principal Variation Search (PVS) to reduce full-window alpha-beta searches; retains iterative deepening, quiescence, transposition table and repetition handling. Not yet benchmarked against Stockfish 13."
     }
   ],
   "difficultyProfiles": [
-    {"name":"Principiante","depth":1},
-    {"name":"Fácil","depth":2},
-    {"name":"Intermedio","depth":3},
-    {"name":"Difícil","depth":4},
-    {"name":"Experto","depth":5},
-    {"name":"Maestro","depth":6},
-    {"name":"Máxima","depth":8}
+    {
+      "name": "Principiante",
+      "depth": 1
+    },
+    {
+      "name": "Fácil",
+      "depth": 2
+    },
+    {
+      "name": "Intermedio",
+      "depth": 3
+    },
+    {
+      "name": "Difícil",
+      "depth": 4
+    },
+    {
+      "name": "Experto",
+      "depth": 5
+    },
+    {
+      "name": "Maestro",
+      "depth": 6
+    },
+    {
+      "name": "Máxima",
+      "depth": 8
+    }
   ]
 }
