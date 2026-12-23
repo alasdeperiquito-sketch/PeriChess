@@ -1,21 +1,57 @@
-# PeriChess
+# PeriChess Engine
 
-Independent chess engine written in C++20, with a Windows desktop application, native Android companion app and UCI/OEX compatibility.
+PeriChess is an independently developed chess engine written in C++20. This repository branch is focused on engine development: move generation, search, evaluation, UCI compatibility, testing and training tools. It does not require a graphical interface.
 
-## Windows application
+## Engine 0.4.0 (experimental)
 
-The Windows release includes a graphical chessboard with distinct piece styling, legal-move hints, last-move highlights, human-vs-engine play, difficulty levels 1–8, move list, undo and contextual move explanations for development, central control, captures, castling, check and hanging pieces. The header includes the PeriChess knight emblem. Coaching comments are heuristic descriptions, not deep engine evaluations. The **Versiones** window is an engine archive with descriptions and source/commit links for every preserved engine generation (v0.1.0, v0.2.0 and v0.3.0). App release numbers (0.4.x) are separate from engine version numbers.
+The current engine includes:
+- 0x88 board representation and legal move generation.
+- UCI protocol with asynchronous search, `stop`, `isready`, depth and clock-based search limits.
+- Zobrist position hashing and a transposition table.
+- Iterative deepening, alpha-beta negamax and quiescence search.
+- Capture/promotion ordering, killer moves and history heuristic.
+- Fifty-move draw handling.
+- Classical material/positional evaluation.
+- Optional PeriChess-owned `PCNNUE01` network inference, with classical fallback.
 
-Download **PeriChess-Installer** from the [GitHub Actions build](https://github.com/alasdeperiquito-sketch/PeriChess/actions/workflows/build.yml). Run `PeriChess-Setup.exe` to install PeriChess in Program Files, create Start Menu and optional desktop shortcuts, and register a Windows uninstaller. The portable `PeriChess.exe` is also published separately.
+This is an experimental milestone, not yet a tournament-proven release. It does not yet include a complete repetition history, bitboard move generation, parallel search, an opening book, tablebases or an incremental NNUE accumulator. Do not infer playing strength from search depth or a GUI's estimated Elo.
 
-## Android app
+## Build
 
-The Android package includes a standalone PeriChess app shell and the original OEX provider for Chessis and other compatible GUIs. The current Android screen is an initial launcher/catalogue milestone; a complete in-app chessboard and game controller are still being integrated.
+Requirements: CMake 3.20+ and a C++20 compiler.
 
-## Engine archive
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+```
 
-Published source snapshots under `engines/` are immutable: v0.1.0 is the original UCI prototype, v0.2.0 the first playable engine, and v0.3.0 adds quiescence search, iterative deepening and move ordering. Historical source files are preserved as published.
+The executable is `build/perichess` (Linux/macOS) or `build/Release/perichess.exe` (Windows).
 
-## Current limitations
+## UCI options
 
-PeriChess is an early playable engine, not Stockfish strength. It has no transposition table, robust UCI time management, NNUE or comprehensive special-position test suite. GUI coaching comments are heuristic descriptions rather than engine-evaluated annotations.
+- `Hash`: transposition table allocation in MiB (1–2048).
+- `UseNNUE`: enable the loaded PeriChess NNUE network.
+- `EvalFile`: path to a compatible `.nnue` file in the documented `PCNNUE01` format.
+
+Without a valid NNUE file, the engine uses its classical evaluator.
+
+## Tests
+
+```bash
+python tests/perft_smoke.py build/perichess
+python tests/uci_smoke.py build/perichess
+```
+
+CI builds on Windows and Ubuntu, checks trainer syntax, verifies start-position perft through depth 4, and runs a UCI search smoke test.
+
+## Original NNUE training
+
+See [training/NNUE.md](training/NNUE.md). Training is offline and experimental. The trainer needs completed games and exports weights; it does not update a running engine automatically.
+
+## Lichess preparation
+
+PeriChess speaks UCI, so it is designed to be used with a UCI-to-Lichess bot bridge. See [docs/LICHESS.md](docs/LICHESS.md). Actual online bot deployment, account setup and live-game validation are separate steps and are not enabled by this repository build.
+
+## Historical engines
+
+The `engines/` directory preserves earlier engine source snapshots. New engine work is kept separate from those historical versions.
