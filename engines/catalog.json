@@ -1,0 +1,37 @@
+{
+  "product": "PeriChess",
+  "catalogVersion": 1,
+  "defaultEngine": "0.3.0",
+  "engines": [
+    {
+      "version": "0.1.0",
+      "source": "engines/v0.1.0/main.cpp",
+      "originCommit": "412614bd7d063e9bb08ea47054eed8d16fa6e7ae",
+      "status": "archived",
+      "description": "Initial UCI prototype. It deliberately returned bestmove 0000 because legal move generation was not implemented."
+    },
+    {
+      "version": "0.2.0",
+      "source": "engines/v0.2.0/main.cpp",
+      "originCommit": "8dc68684e724f2ee7598c63868972f768fc969c5",
+      "status": "archived",
+      "description": "First playable engine with legal move generation, FEN support and baseline alpha-beta search."
+    },
+    {
+      "version": "0.3.0",
+      "source": "engines/v0.3.0/main.cpp",
+      "originCommit": "dc7bf7d23b9604eb56175b94766ae5d7e2f4b1c9",
+      "status": "current",
+      "description": "Adds quiescence search, iterative deepening and move ordering."
+    }
+  ],
+  "difficultyProfiles": [
+    {"name":"Principiante","depth":1},
+    {"name":"Fácil","depth":2},
+    {"name":"Intermedio","depth":3},
+    {"name":"Difícil","depth":4},
+    {"name":"Experto","depth":5},
+    {"name":"Maestro","depth":6},
+    {"name":"Máxima","depth":8}
+  ]
+}
