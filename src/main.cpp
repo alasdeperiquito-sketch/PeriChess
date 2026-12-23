@@ -301,8 +301,8 @@ struct Searcher{
   if(m.promotion)return 1500000+value(m.promotion)*8+(capture?value(victim)*16-value(p.b[m.from]):0);
   // MVV-LVA: prefer captures of valuable pieces by the least valuable attacker.
   if(capture){
-   const see=staticExchange(p,m);
-   const mvvLva=value(victim)*16-value(p.b[m.from]);
+   const int see=staticExchange(p,m);
+   const int mvvLva=value(victim)*16-value(p.b[m.from]);
    // Losing captures remain searchable, but are ordered behind sound captures and forcing quiet moves.
    return (see<0?600000:1200000)+mvvLva+see*16;
   }
