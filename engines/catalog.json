@@ -1,7 +1,7 @@
 {
   "product": "PeriChess",
   "catalogVersion": 1,
-  "defaultEngine": "1.0.0",
+  "defaultEngine": "2.0.0",
   "engines": [
     {
       "version": "0.1.0",
@@ -27,8 +27,14 @@
     {
       "version": "1.0.0",
       "source": "src/main.cpp",
-      "status": "experimental",
+      "status": "archived",
       "description": "Adds Principal Variation Search (PVS) to reduce full-window alpha-beta searches; retains iterative deepening, quiescence, transposition table and repetition handling. Not yet benchmarked against Stockfish 13."
+    },
+    {
+      "version": "2.0.0",
+      "source": "src/main.cpp",
+      "status": "experimental",
+      "description": "Adds persistent transposition table, aspiration windows, PVS, conservative late-move reductions and shallow pruning. Development preview; not benchmarked against Stockfish 13."
     }
   ],
   "difficultyProfiles": [
