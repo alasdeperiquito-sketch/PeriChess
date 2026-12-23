@@ -40,6 +40,8 @@ jobs:
         run: python tests/perft_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify UCI protocol and search
         run: python tests/uci_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+      - name: Verify forced mate tactical positions
+        run: python tests/tactical_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify optional opening book
         run: python tests/book_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify NNUE loader and both perspectives
