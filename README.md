@@ -57,3 +57,10 @@ The Android package is a UCI/OEX engine provider for Chessis, not a standalone c
 ## Benchmark status
 
 A 40-game, color-balanced Stockfish 13 benchmark is configured at equal 2-second-per-move limits and equal 32 MiB hash. Until that run completes and the PGNs are reviewed, no Elo or Stockfish-equivalence claim is made.
+
+
+## PeriChess 4.0 development branch
+
+The branch perichess-4.0-complete-roadmap contains the first integration steps toward the full strength-upgrade list. It adds attacked-destination safety ordering, passed-pawn king-distance terms in endgames, and an optional weighted opening-book interface. See docs/PERI_CHESS_4_ROADMAP.md for a clear implemented-versus-pending checklist and docs/OPENING_BOOK.md for the book format.
+
+Important: the branch is still based on the 0x88 board and single-threaded search. Bitboards, parallel search, a full tactical-motif detector, tablebase integration, and Stockfish teacher-labelled NNUE training are not yet complete. The engine must pass CI and controlled matches before any strength claim or release.
