@@ -1,10 +1,10 @@
-name: PeriChess Android app and OEX
+name: PeriChess Android OEX
 
 on:
   push:
-    branches: [ main, feature/standalone-app ]
+    branches: [ architecture-2.0 ]
   pull_request:
-    branches: [ main ]
+    branches: [ architecture-2.0 ]
   workflow_dispatch:
 
 jobs:
@@ -21,41 +21,34 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
-        with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0
 
-      - name: Install Android NDK and CMake
+      - name: Install Android SDK, NDK and CMake
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager --install "ndk;27.2.12479018" "cmake;3.22.1"
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
           test -f "$ANDROID_SDK_ROOT/ndk/27.2.12479018/build/cmake/android.toolchain.cmake"
 
-      - name: Build every archived engine for Android ABIs
+      - name: Build PeriChess 0.4.0 for Android ABIs
         shell: bash
         run: |
           set -euo pipefail
           NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          SOURCE="$GITHUB_WORKSPACE/src/main.cpp"
+          test -f "$SOURCE"
           for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
             DEST="android-oex/app/src/main/jniLibs/$ABI"
+            BUILD_DIR="$RUNNER_TEMP/perichess-0.4.0-$ABI"
             mkdir -p "$DEST"
-            for VERSION in 0.1.0 0.2.0 0.3.0; do
-              BUILD_DIR="$RUNNER_TEMP/perichess-v$VERSION-$ABI"
-              SOURCE="$GITHUB_WORKSPACE/engines/v$VERSION/main.cpp"
-              cmake -S . -B "$BUILD_DIR" \
-                -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-                -DPERICHESS_SOURCE="$SOURCE" \
-                -DANDROID_ABI="$ABI" \
-                -DANDROID_PLATFORM=android-24 \
-                -DANDROID_STL=c++_static \
-                -DCMAKE_BUILD_TYPE=Release
-              cmake --build "$BUILD_DIR" --parallel
-              VERSION_ID="${VERSION//./_}"
-              install -m 755 "$BUILD_DIR/perichess" "$DEST/libperichess_v${VERSION_ID}.so"
-              if [[ "$VERSION" == "0.3.0" ]]; then
-                install -m 755 "$BUILD_DIR/perichess" "$DEST/libperichess.so"
-              fi
-            done
+            cmake -S . -B "$BUILD_DIR" \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DPERICHESS_SOURCE="$SOURCE" \
+              -DANDROID_ABI="$ABI" \
+              -DANDROID_PLATFORM=android-24 \
+              -DANDROID_STL=c++_static \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$BUILD_DIR" --parallel
+            install -m 755 "$BUILD_DIR/perichess" "$DEST/libperichess.so"
           done
 
       - name: Set up Gradle
@@ -63,12 +56,22 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Package standalone app and OEX provider
+      - name: Package PeriChess 0.4.0 OEX APK
         run: gradle -p android-oex --no-daemon assembleDebug
 
-      - name: Upload installable debug APK
+      - name: Verify APK contains the 0.4.0 engine for all ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="android-oex/app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
+            unzip -l "$APK" | grep -q "lib/$ABI/libperichess.so"
+          done
+
+      - name: Upload PeriChess 0.4.0 Android OEX APK
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-Android-debug
+          name: PeriChess-0.4.0-Android-OEX
           path: android-oex/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
