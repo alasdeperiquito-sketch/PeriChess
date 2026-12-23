@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: perichess-stockfish13-match
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   match:
