@@ -55,8 +55,14 @@ inline void init(){
 inline U64 rookAttacks(int sq,U64 occ){const auto&e=rookEntry[sq];unsigned i=(unsigned)(((occ&e.mask)*e.magic)>>e.shift);return rookTable[e.offset+i];}
 inline U64 bishopAttacks(int sq,U64 occ){const auto&e=bishopEntry[sq];unsigned i=(unsigned)(((occ&e.mask)*e.magic)>>e.shift);return bishopTable[e.offset+i];}
 inline bool selfTest(){
- for(int sq=0;sq<64;++sq){const auto& re=rookEntry[sq];for(unsigned i=0;i<re.size;++i){U64 o=subsetOccupancy(i,re.mask);if(rookAttacks(sq,o)!=rayAttacks(sq,o,false))return false;}
-  const auto& be=bishopEntry[sq];for(unsigned i=0;i<be.size;++i){U64 o=subsetOccupancy(i,be.mask);if(bishopAttacks(sq,o)!=rayAttacks(sq,o,true))return false;}}
+ for(int sq=0;sq<64;++sq){
+  int f=sq&7,r=sq>>3;U64 expectedKnight=0,expectedKing=0;
+  for(int df=-2;df<=2;++df)for(int dr=-2;dr<=2;++dr){if(std::abs(df)*std::abs(dr)!=2)continue;int nf=f+df,nr=r+dr;if(nf>=0&&nf<8&&nr>=0&&nr<8)expectedKnight|=U64(1)<<(nr*8+nf);}
+  for(int df=-1;df<=1;++df)for(int dr=-1;dr<=1;++dr){if(df==0&&dr==0)continue;int nf=f+df,nr=r+dr;if(nf>=0&&nf<8&&nr>=0&&nr<8)expectedKing|=U64(1)<<(nr*8+nf);}
+  if(knight[sq]!=expectedKnight||king[sq]!=expectedKing)return false;
+  const auto& re=rookEntry[sq];for(unsigned i=0;i<re.size;++i){U64 o=subsetOccupancy(i,re.mask);if(rookAttacks(sq,o)!=rayAttacks(sq,o,false))return false;}
+  const auto& be=bishopEntry[sq];for(unsigned i=0;i<be.size;++i){U64 o=subsetOccupancy(i,be.mask);if(bishopAttacks(sq,o)!=rayAttacks(sq,o,true))return false;}
+ }
  return true;
 }
 }
