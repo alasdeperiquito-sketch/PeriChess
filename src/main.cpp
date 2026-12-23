@@ -158,8 +158,9 @@ Move findBest(const Position& p,int depth) {
         }
         best=iterationBest;
         std::stable_sort(moves.begin(),moves.end(),[&](const Move& x,const Move& y){
-            if(moveUci(x)==moveUci(best))return true;
-            if(moveUci(y)==moveUci(best))return false;
+            const bool xBest=moveUci(x)==moveUci(best);
+            const bool yBest=moveUci(y)==moveUci(best);
+            if(xBest!=yBest)return xBest;
             int xv=pieceValue(p.board[x.to])*10-pieceValue(p.board[x.from]);
             int yv=pieceValue(p.board[y.to])*10-pieceValue(p.board[y.from]);
             return xv>yv;
@@ -173,7 +174,7 @@ int main(int argc,char**argv) {
     if(argc==3&&std::string(argv[1])=="--perft") { Position p; if(!loadFen(p,START_FEN))return 2; int d=std::max(0,std::atoi(argv[2])); std::cout<<perft(p,d)<<'\n'; return 0; }
     Position pos; loadFen(pos,START_FEN); std::string line;
     while(std::getline(std::cin,line)) { std::istringstream in(line); std::string cmd; in>>cmd;
-        if(cmd=="uci") { std::cout<<"id name PeriChess 0.2.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 16 min 1 max 4096\nuciok"<<std::endl; }
+        if(cmd=="uci") { std::cout<<"id name PeriChess 0.3.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 16 min 1 max 4096\nuciok"<<std::endl; }
         else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
         else if(cmd=="ucinewgame")loadFen(pos,START_FEN);
         else if(cmd=="position") { std::string kind; in>>kind; Position candidate; bool ok=false; if(kind=="startpos") { ok=loadFen(candidate,START_FEN); } else if(kind=="fen") { std::string fen,part; for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;} ok=loadFen(candidate,fen); } if(ok) { std::string token; if(in>>token&&token=="moves")while(in>>token) { if(!applyUci(candidate,token)){ok=false;break;} } if(ok)pos=candidate; } }
