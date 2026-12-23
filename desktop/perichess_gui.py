@@ -1,212 +1,247 @@
-import os, queue, subprocess, sys, threading, json, urllib.request, tempfile, webbrowser
+import os, queue, subprocess, sys, threading, json, urllib.request, tempfile, re, webbrowser
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 import chess
-def app_version():
- try:
-  root=getattr(sys,"_MEIPASS",os.path.dirname(os.path.abspath(__file__)))
-  with open(os.path.join(root,"version.txt"),encoding="utf-8") as f:return f.read().strip()
- except Exception:return "0.4.0"
-APP_VERSION=app_version()
-BG="#10131b"; PANEL="#191f2b"; PANEL2="#222a38"; ACCENT="#9b8cff"; TEXT="#f3f4fb"; MUTED="#aab2c5"; LIGHT="#e8e1d2"; DARK="#789078"; HIGHLIGHT="#e9c85b"; DOT="#273c32"
-PIECES={chess.WHITE:{chess.KING:"♔",chess.QUEEN:"♕",chess.ROOK:"♖",chess.BISHOP:"♗",chess.KNIGHT:"♘",chess.PAWN:"♙"},chess.BLACK:{chess.KING:"♚",chess.QUEEN:"♛",chess.ROOK:"♜",chess.BISHOP:"♝",chess.KNIGHT:"♞",chess.PAWN:"♟"}}
-NAMES={chess.KING:"rey",chess.QUEEN:"dama",chess.ROOK:"torre",chess.BISHOP:"alfil",chess.KNIGHT:"caballo",chess.PAWN:"peón"}
+
+APP_VERSION="0.4.0"
+try:
+    root_dir=getattr(sys,"_MEIPASS",os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root_dir,"version.txt"),encoding="utf-8") as vf: APP_VERSION=vf.read().strip()
+except Exception: pass
+
+CREAM="#eee9dc"; SAGE="#82977d"; DARK="#292d30"; DARK_EDGE="#15191b"; WHITE="#f8f6ef"; WHITE_EDGE="#62635f"
+BG="#202522"; LABEL="#596a55"; LABEL_LIGHT="#e8e2d5"
+PIECE_NAMES={chess.KING:"rey",chess.QUEEN:"dama",chess.ROOK:"torre",chess.BISHOP:"alfil",chess.KNIGHT:"caballo",chess.PAWN:"peón"}
+
 def engine_path():
- root=getattr(sys,"_MEIPASS",os.path.dirname(os.path.abspath(__file__)))
- for p in (os.path.join(root,"perichess.exe"),os.path.join(root,"build","Release","perichess.exe")):
-  if os.path.isfile(p): return p
- raise FileNotFoundError("No se encuentra el motor PeriChess incluido en la aplicación.")
+    root=getattr(sys,"_MEIPASS",os.path.dirname(os.path.abspath(__file__)))
+    for p in (os.path.join(root,"perichess.exe"),os.path.join(root,"build","Release","perichess.exe")):
+        if os.path.isfile(p): return p
+    raise FileNotFoundError("No se encuentra el motor PeriChess incluido.")
+
 def explain(before,move,after,who):
- piece=before.piece_at(move.from_square); dest=chess.square_name(move.to_square); origin=chess.square_name(move.from_square); captured=before.piece_at(move.to_square)
- if before.is_castling(move): msg=f"{who} enroca: el rey queda más seguro y la torre entra en juego."
- elif captured: msg=f"{who} captura una {NAMES[captured.piece_type]} en {dest}."
- elif piece.piece_type==chess.BISHOP and chess.square_rank(move.from_square) in (0,7): msg=f"El alfil se desarrolla muy bien hacia {dest} y gana actividad."
- elif piece.piece_type==chess.KNIGHT and chess.square_rank(move.from_square) in (0,7): msg=f"El caballo sale a {dest}: una buena jugada de desarrollo."
- elif piece.piece_type==chess.PAWN and dest[0] in "cdef" and dest[1] in "456": msg="El peón avanza al centro y ayuda a disputar espacio."
- elif piece.piece_type==chess.QUEEN and len(before.move_stack)<8: msg="La dama entra pronto en juego; vigila que no quede expuesta."
- else: msg=f"El {NAMES[piece.piece_type]} se mueve de {origin} a {dest}."
- if after.is_checkmate(): msg="¡Jaque mate! La partida ha terminado."
- elif after.is_check(): msg+=" Además, das jaque."
- elif after.is_game_over(): msg+=" La posición termina la partida."
- elif after.is_attacked_by(not piece.color,move.to_square) and not after.is_attacked_by(piece.color,move.to_square): msg+=f" Atención: el {NAMES[piece.piece_type]} en {dest} queda atacado y sin defensa."
- return msg
+    piece=before.piece_at(move.from_square); dest=chess.square_name(move.to_square); captured=before.piece_at(move.to_square)
+    if before.is_castling(move): msg=f"{who} enroca y pone al rey a salvo."
+    elif captured: msg=f"{who} captura una {PIECE_NAMES[captured.piece_type]} en {dest}."
+    elif piece.piece_type==chess.BISHOP: msg=f"El alfil se desarrolla hacia {dest}."
+    elif piece.piece_type==chess.KNIGHT: msg=f"El caballo gana actividad en {dest}."
+    elif piece.piece_type==chess.PAWN: msg="El peón ayuda a controlar el centro."
+    else: msg=f"El {PIECE_NAMES[piece.piece_type]} se mueve a {dest}."
+    if after.is_checkmate(): return "¡Jaque mate!"
+    if after.is_check(): msg+=" Jaque."
+    return msg
+
 class PeriChessApp:
- def __init__(self,root):
-  self.root=root; root.title("PeriChess"); root.geometry("1120x790"); root.minsize(940,700); root.configure(bg=BG)
-  self.board=chess.Board(); self.selected=None; self.last_move=None; self.busy=False; self.engine=None; self.log=None; self.log_path=None; self.events=queue.Queue(); self.depth=tk.IntVar(value=4); self.buttons={}
-  self._style(); self._ui(); self._start_engine(); root.after(100,self._poll); root.after(1800,self.check_updates); root.protocol("WM_DELETE_WINDOW",self.close)
- def check_updates(self):
-  def worker():
-   try:
-    req=urllib.request.Request("https://api.github.com/repos/alasdeperiquito-sketch/PeriChess/releases/latest",headers={"User-Agent":"PeriChess-Updater","Accept":"application/vnd.github+json"})
-    with urllib.request.urlopen(req,timeout=6) as response: release=json.loads(response.read().decode("utf-8"))
-    tag=release.get("tag_name","").lstrip("v")
-    def numbers(v):
-     import re
-     return tuple(int(x) for x in re.findall(r"\d+",v)[:3])
-    if not tag or numbers(tag)<=numbers(APP_VERSION):return
-    asset=next((a for a in release.get("assets",[]) if a.get("name")=="PeriChess-Setup.exe"),None)
-    if not asset:return
-    self.root.after(0,lambda:self.offer_update(tag,asset["browser_download_url"]))
-   except Exception:
-    pass
-  threading.Thread(target=worker,daemon=True).start()
- def offer_update(self,version,url):
-  if messagebox.askyesno("Actualización disponible",f"Hay una nueva versión de PeriChess ({version}).\n\n¿Quieres descargarla e instalarla ahora?"):
-   self.status.config(text="Descargando actualización…",fg=ACCENT)
-   def install():
-    try:
-     path=os.path.join(tempfile.gettempdir(),"PeriChess-Setup-update.exe")
-     req=urllib.request.Request(url,headers={"User-Agent":"PeriChess-Updater"})
-     with urllib.request.urlopen(req,timeout=60) as response,open(path,"wb") as out:
-      while True:
-       chunk=response.read(1024*256)
-       if not chunk:break
-       out.write(chunk)
-     subprocess.Popen([path,"/SILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-"],close_fds=True)
-     self.root.after(0,self.close)
-    except Exception as e:
-     err=str(e); self.root.after(0,lambda:messagebox.showerror("Actualización",f"No se pudo instalar automáticamente.\n{err}"))
-   threading.Thread(target=install,daemon=True).start()
- def _style(self):
-  s=ttk.Style(); s.theme_use("clam"); s.configure("TCombobox",fieldbackground=PANEL2,background=PANEL2,foreground=TEXT,arrowcolor=TEXT); s.map("TCombobox",fieldbackground=[("readonly",PANEL2)],foreground=[("readonly",TEXT)])
-  s.configure("TButton",background=PANEL2,foreground=TEXT,borderwidth=0,padding=(12,8),font=("Segoe UI",9,"bold")); s.map("TButton",background=[("active","#343d50")])
- def label(self,parent,text,size=10,color=TEXT,bold=False,bg=PANEL,**kw): return tk.Label(parent,text=text,bg=bg,fg=color,font=("Segoe UI",size,"bold" if bold else "normal"),**kw)
- def _ui(self):
-  h=tk.Frame(self.root,bg=BG); h.pack(fill="x",padx=26,pady=(20,15)); logo=tk.Canvas(h,width=46,height=46,bg=BG,highlightthickness=0); logo.pack(side="left",padx=(0,10)); logo.create_oval(2,2,44,44,fill="#27233e",outline=ACCENT,width=2); logo.create_text(23,23,text="♞",font=("Segoe UI Symbol",27,"bold"),fill="#f3f0ff"); self.label(h,"PERICHESS",22,TEXT,True,BG).pack(side="left"); self.label(h,"ANÁLISIS · PARTIDAS",9,ACCENT,True,BG).pack(side="left",padx=18,pady=(9,0))
-  self.badge=self.label(h,"● CONECTANDO MOTOR",9,"#e9c85b",True,BG); self.badge.pack(side="right",pady=(9,0))
-  bar=tk.Frame(self.root,bg=PANEL,padx=14,pady=11); bar.pack(fill="x",padx=26,pady=(0,16)); self.label(bar,"RIVAL",8,MUTED,True).pack(side="left",padx=(3,8)); self.label(bar,"PeriChess 0.3.0",10,TEXT,True).pack(side="left",padx=(0,20)); self.label(bar,"DIFICULTAD",8,MUTED,True).pack(side="left",padx=(0,8))
-  ttk.Combobox(bar,textvariable=self.depth,width=5,values=(1,2,3,4,5,6,7,8),state="readonly").pack(side="left"); ttk.Button(bar,text="＋  Nueva partida",command=self.new_game).pack(side="right",padx=(8,0)); ttk.Button(bar,text="↶  Deshacer",command=self.undo).pack(side="right"); ttk.Button(bar,text="▤  Versiones",command=self.show_engine_history).pack(side="right",padx=(0,8))
-  body=tk.Frame(self.root,bg=BG); body.pack(fill="both",expand=True,padx=26,pady=(0,18)); left=tk.Frame(body,bg=BG); left.pack(side="left",fill="both",expand=True)
-  boardbox=tk.Frame(left,bg="#30394a",padx=5,pady=5); boardbox.pack(anchor="center")
-  for row in range(8):
-   boardbox.grid_rowconfigure(row,weight=1,minsize=62); boardbox.grid_columnconfigure(row,weight=1,minsize=62)
-   for col in range(8):
-    sq=chess.square(col,7-row); color=LIGHT if (row+col)%2==0 else DARK; b=tk.Button(boardbox,text="",relief="flat",bd=0,bg=color,activebackground=color,fg="#202431",font=("Segoe UI Symbol",34),cursor="hand2",command=lambda q=sq:self.click(q)); b.grid(row=row,column=col,sticky="nsew"); self.buttons[sq]=b
-  self.board_caption=self.label(left,"BLANCAS · TU TURNO",9,MUTED,True,BG); self.board_caption.pack(pady=(10,0))
-  side=tk.Frame(body,bg=PANEL,width=330,padx=18,pady=17); side.pack(side="right",fill="y",padx=(20,0)); side.pack_propagate(False); self.label(side,"COMENTARIO DE JUGADA",9,ACCENT,True).pack(anchor="w")
-  self.comment_title=self.label(side,"¡Vamos a jugar!",17,TEXT,True); self.comment_title.pack(anchor="w",pady=(8,4))
-  self.comment=tk.Label(side,text="Haz tu primera jugada. PeriChess comentará ideas de desarrollo, centro, seguridad y tácticas sencillas.",bg=PANEL,fg=MUTED,font=("Segoe UI",10),wraplength=285,justify="left",anchor="nw"); self.comment.pack(fill="x",anchor="w",pady=(0,18)); tk.Frame(side,bg="#343b4b",height=1).pack(fill="x",pady=(0,15)); self.label(side,"MOVIMIENTOS",9,ACCENT,True).pack(anchor="w")
-  self.moves=tk.Listbox(side,bg="#121722",fg=TEXT,selectbackground="#514b83",relief="flat",highlightthickness=0,font=("Cascadia Mono",10),height=12,activestyle="none"); self.moves.pack(fill="both",expand=True,pady=(9,14)); self.status=self.label(side,"Esperando tu primera jugada",9,MUTED); self.status.pack(anchor="w"); self.refresh()
- def show_engine_history(self):
-  win=tk.Toplevel(self.root); win.title("Archivo histórico · PeriChess"); win.geometry("760x650"); win.minsize(650,520); win.configure(bg=BG); win.transient(self.root)
-  head=tk.Frame(win,bg=BG); head.pack(fill="x",padx=24,pady=(22,8))
-  self.label(head,"ARCHIVO DE MOTORES",19,TEXT,True,BG).pack(anchor="w")
-  self.label(head,"La evolución del motor PeriChess · snapshots históricos inmutables",9,MUTED,False,BG).pack(anchor="w",pady=(5,0))
-  entries=[
-   ("0.3.0","ACTUAL · MOTOR JUGABLE","Búsqueda con iterative deepening, quiescence search y ordenación de movimientos. Mejora la estabilidad de la búsqueda y analiza capturas antes de elegir una jugada.","engines/v0.3.0/main.cpp","dc7bf7d23b9604eb56175b94766ae5d7e2f4b1c9"),
-   ("0.2.0","PRIMERA VERSIÓN JUGABLE","Generación de movimientos legales, soporte FEN y búsqueda alpha-beta básica. Primera generación capaz de disputar partidas legales.","engines/v0.2.0/main.cpp","8dc68684e724f2ee7598c63868972f768fc969c5"),
-   ("0.1.0","PROTOTIPO UCI · EXPERIMENTAL","Primer prototipo del protocolo UCI. Se conserva por valor histórico, pero todavía no implementaba la generación legal de movimientos y no sirve como rival jugable.","engines/v0.1.0/main.cpp","412614bd7d063e9bb08ea47054eed8d16fa6e7ae")
-  ]
-  area=tk.Frame(win,bg=BG); area.pack(fill="both",expand=True,padx=24,pady=10)
-  for version,status,desc,path,commit in entries:
-   card=tk.Frame(area,bg=PANEL,padx=17,pady=14); card.pack(fill="x",pady=7)
-   top=tk.Frame(card,bg=PANEL); top.pack(fill="x")
-   self.label(top,"PeriChess "+version,15,TEXT,True,PANEL).pack(side="left")
-   self.label(top,status,8,ACCENT if version=="0.3.0" else MUTED,True,PANEL).pack(side="right")
-   self.label(card,desc,9,MUTED,False,PANEL,wraplength=660,justify="left").pack(anchor="w",pady=(8,10))
-   links=tk.Frame(card,bg=PANEL); links.pack(fill="x")
-   source="https://github.com/alasdeperiquito-sketch/PeriChess/blob/main/"+path
-   commit_url="https://github.com/alasdeperiquito-sketch/PeriChess/commit/"+commit
-   tk.Button(links,text="Ver código fuente ↗",command=lambda u=source:webbrowser.open(u),bg=PANEL2,fg=TEXT,activebackground="#343d50",activeforeground=TEXT,relief="flat",bd=0,padx=10,pady=6,cursor="hand2").pack(side="left")
-   tk.Button(links,text="Commit original ↗",command=lambda u=commit_url:webbrowser.open(u),bg=PANEL2,fg=MUTED,activebackground="#343d50",activeforeground=TEXT,relief="flat",bd=0,padx=10,pady=6,cursor="hand2").pack(side="left",padx=8)
-  foot=tk.Frame(win,bg=BG); foot.pack(fill="x",padx=24,pady=(0,18))
-  self.label(foot,"Las versiones archivadas se conservan sin modificar. Las versiones de la aplicación (0.4.x) son distintas de las versiones del motor.",8,MUTED,False,BG,wraplength=700,justify="left").pack(anchor="w")
- def _start_engine(self):
-  try:
-   path=engine_path(); folder=os.path.join(os.environ.get("LOCALAPPDATA",os.path.expanduser("~")),"PeriChess"); os.makedirs(folder,exist_ok=True); self.log_path=os.path.join(folder,"engine.log"); self.log=open(self.log_path,"a",encoding="utf-8")
-   self.engine=subprocess.Popen([path],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.log,text=True,bufsize=1,cwd=os.path.dirname(path),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
-   self.engine.stdin.write("uci\n"); self.engine.stdin.flush()
-   while True:
-    line=self.engine.stdout.readline()
-    if not line: raise RuntimeError("El motor se cerró durante el inicio.")
-    if line.strip()=="uciok": break
-   self.engine.stdin.write("isready\n"); self.engine.stdin.flush()
-   while True:
-    line=self.engine.stdout.readline()
-    if not line: raise RuntimeError("El motor no respondió.")
-    if line.strip()=="readyok": break
-   self.badge.config(text="● MOTOR CONECTADO",fg="#79d6a0"); self.status.config(text="Motor listo",fg="#79d6a0"); return True
-  except Exception as e:
-   self.badge.config(text="● MOTOR DESCONECTADO",fg="#ff8888"); self.status.config(text="No se pudo iniciar el motor",fg="#ff8888"); messagebox.showerror("PeriChess · Motor",f"{e}\n\nRegistro: {self.log_path or 'no disponible'}"); return False
- def refresh(self):
-  targets={m.to_square for m in self.board.legal_moves if self.selected is not None and m.from_square==self.selected}
-  for sq,b in self.buttons.items():
-   row,col=7-chess.square_rank(sq),chess.square_file(sq); color=LIGHT if (row+col)%2==0 else DARK
-   if self.last_move and sq in (self.last_move.from_square,self.last_move.to_square): color="#c5bd68" if (row+col)%2==0 else "#9a9b50"
-   if sq==self.selected: color=HIGHLIGHT
-   p=self.board.piece_at(sq); text=PIECES[p.color][p.piece_type] if p else ""
-   if sq in targets and p is None: text="•"; b.config(font=("Segoe UI",28,"bold"),fg="#263b32",relief="flat")
-   elif p and p.color: b.config(font=("Segoe UI Symbol",35,"bold"),fg="#8b5e34",relief="flat",highlightthickness=1,highlightbackground="#d9d1c1")
-   elif p: b.config(font=("Segoe UI Symbol",35,"bold"),fg="#202431",relief="flat",highlightthickness=1,highlightbackground="#596052")
-   else: b.config(font=("Segoe UI Symbol",32),fg="#202431",relief="flat")
-   b.config(text=text,bg=color,activebackground=color)
-  self.moves.delete(0,tk.END); tmp=chess.Board(); sans=[]
-  for m in self.board.move_stack: sans.append(tmp.san(m)); tmp.push(m)
-  for i in range(0,len(sans),2): self.moves.insert(tk.END,f"{i//2+1:>2}.  {sans[i]:<9} {sans[i+1] if i+1<len(sans) else ''}")
-  self.board_caption.config(text=("BLANCAS" if self.board.turn else "NEGRAS")+(" · PENSANDO…" if self.busy else " · TU TURNO" if self.board.turn else " · PERICHESS"))
-  if self.board.is_checkmate(): self.status.config(text="Jaque mate",fg=ACCENT)
-  elif self.board.is_stalemate(): self.status.config(text="Tablas por ahogado",fg="#e9c85b")
-  elif self.board.is_check(): self.status.config(text="Jaque",fg="#e9c85b")
- def set_comment(self,title,text): self.comment_title.config(text=title); self.comment.config(text=text)
- def click(self,sq):
-  if self.busy or self.board.is_game_over() or not self.board.turn:return
-  p=self.board.piece_at(sq)
-  if self.selected is None:
-   if p and p.color:self.selected=sq; self.refresh()
-   return
-  origin=self.board.piece_at(self.selected)
-  if origin is None:self.selected=None; self.refresh(); return
-  m=chess.Move(self.selected,sq)
-  if origin.piece_type==chess.PAWN and chess.square_rank(sq)==7:m.promotion=chess.QUEEN
-  if m in self.board.legal_moves:
-   before=self.board.copy(); san=before.san(m); self.board.push(m); self.last_move=m; self.selected=None; self.set_comment("Tu jugada",explain(before,m,self.board,"Has")); self.refresh(); self.status.config(text=f"Has jugado {san}",fg="#79d6a0")
-   if not self.board.is_game_over():self.engine_move()
-  elif p and p.color:self.selected=sq; self.refresh()
-  else:self.selected=None; self.refresh()
- def engine_move(self):
-  if not self.engine or self.engine.poll() is not None:
-   if not self._start_engine():return
-  self.busy=True; self.status.config(text="PeriChess está pensando…",fg=ACCENT); self.refresh(); fen=self.board.fen(); depth=int(self.depth.get())
-  def work():
-   try:
-    self.engine.stdin.write(f"position fen {fen}\ngo depth {depth}\n"); self.engine.stdin.flush()
-    while True:
-     line=self.engine.stdout.readline()
-     if not line:raise RuntimeError("El motor dejó de responder. Consulta engine.log.")
-     if line.startswith("bestmove "):self.events.put(("move",line.split()[1]));return
-   except Exception as e:self.events.put(("error",str(e)))
-  threading.Thread(target=work,daemon=True).start()
- def _poll(self):
-  try:
-   while True:
-    kind,val=self.events.get_nowait(); self.busy=False
-    if kind=="move":
-     if val and val!="0000":
-      m=chess.Move.from_uci(val)
-      if m in self.board.legal_moves:
-       before=self.board.copy(); self.board.push(m); self.last_move=m; self.set_comment("PeriChess responde",explain(before,m,self.board,"PeriChess")); self.status.config(text="Tu turno",fg="#79d6a0")
-      else:self.status.config(text="Jugada del motor no válida",fg="#ff8888"); self.set_comment("Aviso","El motor devolvió un movimiento ilegal.")
-     self.refresh()
-    else:self.status.config(text="Error del motor",fg="#ff8888"); self.set_comment("Motor desconectado",val); messagebox.showerror("PeriChess",val)
-  except queue.Empty:pass
-  self.root.after(100,self._poll)
- def new_game(self):
-  if self.busy:return
-  self.board.reset(); self.selected=None; self.last_move=None; self.set_comment("¡Nueva partida!","Controla el centro, desarrolla tus piezas y protege al rey. ¡A jugar!"); self.status.config(text="Tu turno",fg="#79d6a0"); self.refresh()
- def undo(self):
-  if self.busy or not self.board.move_stack:return
-  self.board.pop()
-  if self.board.move_stack and not self.board.turn:self.board.pop()
-  self.selected=None; self.last_move=self.board.peek() if self.board.move_stack else None; self.set_comment("Jugada deshecha","Puedes probar una idea diferente."); self.status.config(text="Jugada deshecha",fg=MUTED); self.refresh()
- def close(self):
-  try:
-   if self.engine and self.engine.poll() is None:self.engine.stdin.write("quit\n"); self.engine.stdin.flush(); self.engine.wait(timeout=2)
-  except Exception:
-   if self.engine:self.engine.kill()
-  if self.log:
-   try:self.log.close()
-   except Exception:pass
-  self.root.destroy()
+    def __init__(self,root):
+        self.root=root; self.board=chess.Board(); self.selected=None; self.last_move=None
+        self.busy=False; self.engine=None; self.log=None; self.events=queue.Queue(); self.depth=4
+        self.closed=False; self.size=720
+        root.title("PeriChess"); root.configure(bg=BG); root.geometry("780x780"); root.minsize(420,420)
+        root.bind("<Configure>",self.resize); root.bind("<Escape>",lambda e:self.close())
+        root.bind("<n>",lambda e:self.new_game()); root.bind("<u>",lambda e:self.undo())
+        root.bind("<v>",lambda e:self.show_engine_history())
+        for d in range(1,9): root.bind(str(d),lambda e,n=d:setattr(self,"depth",n))
+        self.canvas=tk.Canvas(root,bg=BG,highlightthickness=0,cursor="hand2")
+        self.canvas.pack(fill="both",expand=True); self.canvas.bind("<Button-1>",self.on_click)
+        self.draw()
+        root.protocol("WM_DELETE_WINDOW",self.close)
+        root.after(40,self._poll)
+        # Motor y red arrancan fuera del hilo de interfaz.
+        threading.Thread(target=self._start_engine,daemon=True).start()
+        root.after(1800,self.check_updates)
+
+    def resize(self,event):
+        if event.widget is self.root:
+            self.size=max(320,min(event.width,event.height)); self.draw()
+
+    def draw_piece(self,x,y,size,piece):
+        white=piece.color==chess.WHITE
+        fill=WHITE if white else DARK
+        edge=WHITE_EDGE if white else DARK_EDGE
+        s=size
+        self.canvas.create_oval(x-s*.22,y-s*.34,x+s*.22,y-s*.02,fill=fill,outline=edge,width=max(1,s*.025))
+        self.canvas.create_polygon(x-s*.12,y-s*.05,x+s*.12,y-s*.05,x+s*.18,y+s*.27,x-s*.18,y+s*.27,fill=fill,outline=edge,width=max(1,s*.025))
+        self.canvas.create_polygon(x-s*.32,y+s*.29,x+s*.32,y+s*.29,x+s*.39,y+s*.39,x-s*.39,y+s*.39,fill=fill,outline=edge,width=max(1,s*.025))
+        kind=piece.piece_type
+        if kind==chess.KING:
+            self.canvas.create_rectangle(x-s*.035,y-s*.52,x+s*.035,y-s*.30,fill=fill,outline=edge,width=max(1,s*.018))
+            self.canvas.create_rectangle(x-s*.12,y-s*.46,x+s*.12,y-s*.40,fill=fill,outline=edge,width=max(1,s*.018))
+        elif kind==chess.QUEEN:
+            self.canvas.create_oval(x-s*.24,y-s*.48,x-s*.12,y-s*.36,fill=fill,outline=edge,width=max(1,s*.018))
+            self.canvas.create_oval(x-s*.06,y-s*.54,x+s*.06,y-s*.42,fill=fill,outline=edge,width=max(1,s*.018))
+            self.canvas.create_oval(x+s*.12,y-s*.48,x+s*.24,y-s*.36,fill=fill,outline=edge,width=max(1,s*.018))
+        elif kind==chess.ROOK:
+            self.canvas.create_rectangle(x-s*.23,y-s*.49,x+s*.23,y-s*.28,fill=fill,outline=edge,width=max(1,s*.02))
+            for dx in (-.17,0,.17):
+                self.canvas.create_rectangle(x+s*(dx-.045),y-s*.56,x+s*(dx+.045),y-s*.43,fill=fill,outline=edge,width=max(1,s*.012))
+        elif kind==chess.BISHOP:
+            self.canvas.create_polygon(x,y-s*.55,x+s*.19,y-s*.25,x,y-s*.12,x-s*.19,y-s*.25,fill=fill,outline=edge,width=max(1,s*.022))
+            self.canvas.create_line(x-s*.06,y-s*.40,x+s*.06,y-s*.27,fill=edge,width=max(1,s*.025))
+        elif kind==chess.KNIGHT:
+            self.canvas.create_polygon(x-s*.22,y-s*.04,x-s*.18,y-s*.36,x-s*.03,y-s*.53,x+s*.12,y-s*.42,x+s*.23,y-s*.16,x+s*.12,y-s*.03,x-s*.22,y-s*.04,fill=fill,outline=edge,width=max(1,s*.025),smooth=True)
+            self.canvas.create_oval(x+s*.06,y-s*.37,x+s*.10,y-s*.33,fill=edge,outline=edge)
+        # Small inset highlight gives the flat pieces a clean vector finish.
+        self.canvas.create_line(x-s*.23,y+s*.31,x+s*.23,y+s*.31,fill=edge,width=max(1,s*.012))
+
+    def draw(self):
+        if not hasattr(self,"canvas"): return
+        c=self.canvas; c.delete("all")
+        w=max(320,c.winfo_width()); h=max(320,c.winfo_height())
+        board_size=min(w,h)*.94; cell=board_size/8; x0=(w-board_size)/2; y0=(h-board_size)/2
+        self.board_box=(x0,y0,cell)
+        for row in range(8):
+            for col in range(8):
+                sq=chess.square(col,7-row); x=x0+col*cell; y=y0+row*cell
+                light=(row+col)%2==0
+                color=CREAM if light else SAGE
+                if self.last_move and sq in (self.last_move.from_square,self.last_move.to_square): color="#c6c18a" if light else "#a5a66c"
+                if sq==self.selected: color="#d7bd65"
+                c.create_rectangle(x,y,x+cell,y+cell,fill=color,outline=color)
+                if col==0:
+                    c.create_text(x+cell*.09,y+cell*.08,text=str(8-row),anchor="nw",font=("Segoe UI",max(8,int(cell*.12))),fill=LABEL if light else LABEL_LIGHT)
+                if row==7:
+                    c.create_text(x+cell*.91,y+cell*.91,text="abcdefgh"[col],anchor="se",font=("Segoe UI",max(8,int(cell*.12))),fill=LABEL if light else LABEL_LIGHT)
+                p=self.board.piece_at(sq)
+                if p: self.draw_piece(x+cell/2,y+cell*.52,cell*.88,p)
+                elif self.selected is not None and any(m.from_square==self.selected and m.to_square==sq for m in self.board.legal_moves):
+                    c.create_oval(x+cell*.40,y+cell*.40,x+cell*.60,y+cell*.60,fill="#52664f",outline="")
+        c.create_rectangle(x0,y0,x0+board_size,y0+board_size,outline="#161b18",width=max(1,int(cell*.025)))
+
+    def on_click(self,event):
+        x0,y0,cell=self.board_box; col=int((event.x-x0)//cell); row=int((event.y-y0)//cell)
+        if not (0<=row<8 and 0<=col<8) or self.busy or self.board.is_game_over(): return
+        sq=chess.square(col,7-row); p=self.board.piece_at(sq)
+        if self.selected is None:
+            if p and p.color==chess.WHITE: self.selected=sq
+            self.draw(); return
+        origin=self.board.piece_at(self.selected)
+        move=chess.Move(self.selected,sq)
+        if origin and origin.piece_type==chess.PAWN and chess.square_rank(sq)==7: move.promotion=chess.QUEEN
+        if move in self.board.legal_moves:
+            before=self.board.copy(); self.board.push(move); self.last_move=move; self.selected=None; self.draw()
+            if not self.board.is_game_over(): self.engine_move()
+        elif p and p.color==chess.WHITE: self.selected=sq; self.draw()
+        else: self.selected=None; self.draw()
+
+    def _start_engine(self):
+        try:
+            path=engine_path(); folder=os.path.join(os.environ.get("LOCALAPPDATA",os.path.expanduser("~")),"PeriChess")
+            os.makedirs(folder,exist_ok=True); self.log=open(os.path.join(folder,"engine.log"),"a",encoding="utf-8")
+            proc=subprocess.Popen([path],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=self.log,text=True,bufsize=1,cwd=os.path.dirname(path),creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+            proc.stdin.write("uci\n"); proc.stdin.flush()
+            while True:
+                line=proc.stdout.readline()
+                if not line: raise RuntimeError("El motor se cerró durante el inicio.")
+                if line.strip()=="uciok": break
+            proc.stdin.write("isready\n"); proc.stdin.flush()
+            while True:
+                line=proc.stdout.readline()
+                if not line: raise RuntimeError("El motor no respondió.")
+                if line.strip()=="readyok": break
+            self.engine=proc; self.events.put(("ready",""))
+        except Exception as exc: self.events.put(("error",str(exc)))
+
+    def engine_move(self):
+        if not self.engine or self.engine.poll() is not None: return
+        self.busy=True; self.draw(); fen=self.board.fen(); depth=self.depth
+        def work():
+            try:
+                self.engine.stdin.write(f"position fen {fen}\ngo depth {depth}\n"); self.engine.stdin.flush()
+                while True:
+                    line=self.engine.stdout.readline()
+                    if not line: raise RuntimeError("El motor dejó de responder.")
+                    if line.startswith("bestmove "): self.events.put(("move",line.split()[1])); return
+            except Exception as exc: self.events.put(("error",str(exc)))
+        threading.Thread(target=work,daemon=True).start()
+
+    def _poll(self):
+        if self.closed: return
+        try:
+            while True:
+                kind,val=self.events.get_nowait()
+                if kind=="move":
+                    self.busy=False
+                    if val and val!="0000":
+                        move=chess.Move.from_uci(val)
+                        if move in self.board.legal_moves:
+                            self.board.push(move); self.last_move=move
+                    self.draw()
+                elif kind=="error":
+                    self.busy=False
+                    if not self.engine: self.canvas.delete("all")
+                elif kind=="ready":
+                    if not self.board.turn and not self.board.is_game_over(): self.engine_move()
+        except queue.Empty: pass
+        self.root.after(60,self._poll)
+
+    def new_game(self):
+        if self.busy: return
+        self.board.reset(); self.selected=None; self.last_move=None; self.draw()
+
+    def undo(self):
+        if self.busy or not self.board.move_stack: return
+        self.board.pop()
+        if self.board.move_stack and not self.board.turn: self.board.pop()
+        self.selected=None; self.last_move=self.board.peek() if self.board.move_stack else None; self.draw()
+
+    def show_engine_history(self):
+        entries=[
+            ("0.3.0","Motor jugable","Iterative deepening, quiescence search y ordenación de movimientos.","https://github.com/alasdeperiquito-sketch/PeriChess/tree/main/engines/v0.3.0"),
+            ("0.2.0","Primera versión jugable","Movimientos legales, FEN y búsqueda alpha-beta.","https://github.com/alasdeperiquito-sketch/PeriChess/tree/main/engines/v0.2.0"),
+            ("0.1.0","Prototipo UCI","Primera etapa experimental del motor.","https://github.com/alasdeperiquito-sketch/PeriChess/tree/main/engines/v0.1.0")]
+        win=tk.Toplevel(self.root); win.title("Versiones de PeriChess"); win.configure(bg=BG); win.geometry("520x390")
+        for ver,title,desc,url in entries:
+            tk.Label(win,text=f"PeriChess {ver} · {title}",bg=BG,fg=WHITE,font=("Segoe UI",12,"bold")).pack(anchor="w",padx=20,pady=(15,2))
+            tk.Label(win,text=desc,bg=BG,fg="#b9c3b6",font=("Segoe UI",9)).pack(anchor="w",padx=20)
+            tk.Button(win,text="Ver código fuente",command=lambda u=url:webbrowser.open(u)).pack(anchor="w",padx=20,pady=4)
+
+    def check_updates(self):
+        def worker():
+            try:
+                req=urllib.request.Request("https://api.github.com/repos/alasdeperiquito-sketch/PeriChess/releases/latest",headers={"User-Agent":"PeriChess-Updater","Accept":"application/vnd.github+json"})
+                with urllib.request.urlopen(req,timeout=5) as response: release=json.loads(response.read().decode("utf-8"))
+                tag=release.get("tag_name","").lstrip("v")
+                nums=lambda v:tuple(int(n) for n in re.findall(r"\d+",v)[:3])
+                if not tag or nums(tag)<=nums(APP_VERSION): return
+                asset=next((a for a in release.get("assets",[]) if a.get("name")=="PeriChess-Setup.exe"),None)
+                if asset: self.root.after(0,lambda:self.offer_update(tag,asset["browser_download_url"]))
+            except Exception: pass
+        threading.Thread(target=worker,daemon=True).start()
+
+    def offer_update(self,version,url):
+        if not messagebox.askyesno("Actualización disponible",f"PeriChess {version} está disponible. ¿Instalar ahora?"): return
+        def install():
+            try:
+                path=os.path.join(tempfile.gettempdir(),"PeriChess-Setup-update.exe")
+                req=urllib.request.Request(url,headers={"User-Agent":"PeriChess-Updater"})
+                with urllib.request.urlopen(req,timeout=60) as response,open(path,"wb") as out:
+                    while True:
+                        chunk=response.read(262144)
+                        if not chunk: break
+                        out.write(chunk)
+                subprocess.Popen([path,"/SILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-"],close_fds=True)
+                self.root.after(0,self.close)
+            except Exception as exc:
+                self.root.after(0,lambda:messagebox.showerror("Actualización",str(exc)))
+        threading.Thread(target=install,daemon=True).start()
+
+    def close(self):
+        if self.closed: return
+        self.closed=True
+        proc=self.engine
+        self.root.destroy()
+        if proc and proc.poll() is None:
+            try: proc.stdin.write("quit\n"); proc.stdin.flush()
+            except Exception: pass
+            def reap():
+                try: proc.wait(timeout=0.5)
+                except Exception:
+                    try: proc.kill()
+                    except Exception: pass
+            threading.Thread(target=reap,daemon=True).start()
+        if self.log:
+            try: self.log.close()
+            except Exception: pass
+
 if __name__=="__main__":
- root=tk.Tk(); app=PeriChessApp(root); root.mainloop()
+    root=tk.Tk(); app=PeriChessApp(root); root.mainloop()
