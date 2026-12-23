@@ -1,8 +1,17 @@
 # PeriChess Engine
 
+## Engine 1.0.0 (experimental)
+
+The 1.0.0 development generation adds Principal Variation Search (PVS): after the first move at a node, later moves are searched with a null window and re-searched at full width only when they improve alpha. This can reduce search work in well-ordered positions. The engine retains iterative deepening, alpha-beta, quiescence, transposition-table bounds, move ordering, repetition tracking and UCI support. PVS is a search-efficiency improvement, not proof of a particular playing strength.
+
+**Strength status:** this build has not yet been validated in a statistically meaningful match against Stockfish 13. It must pass perft/UCI regression tests and a match suite before being described as stronger. The current NNUE trainer is experimental and its weights are not automatically integrated into the engine.
+
+**Opening data:** no large opening database is bundled in this release yet. The next data milestone is a compact opening book generated from appropriately licensed public opening data, with provenance and license retained. Training positions and opening-book moves are separate datasets and must not be conflated.
+
+
 PeriChess is an independently developed chess engine written in C++20. This repository branch is focused on engine development: move generation, search, evaluation, UCI compatibility, testing and training tools. It does not require a graphical interface.
 
-## Engine 0.4.0 (experimental)
+## Historical engine 0.4.0 (experimental)
 
 The current engine includes:
 - 0x88 board representation and legal move generation.
@@ -46,7 +55,7 @@ CI builds on Windows and Ubuntu, checks trainer syntax, verifies start-position 
 
 ## PeriChess learning pipeline
 
-Render hosts the Learning API and keeps the Supabase service-role key server-side. Export one completed game from Chessis as PGN and upload it with `py training/upload_game.py partida.pgn --opponent Chessis`. The uploader asks for Render's `INGEST_API_TOKEN`; the API stores the PGN and extracted FEN/move positions in `public.engine_games`. The NNUE trainer defaults to data from PeriChess 0.4.0; use `--engine-version all` for all versions. Training is offline and does not change the live engine automatically.
+Render hosts the Learning API and keeps the Supabase service-role key server-side. Export one completed game from Chessis as PGN and upload it with `py training/upload_game.py partida.pgn --opponent Chessis`. The uploader asks for Render's `INGEST_API_TOKEN`; the API stores the PGN and extracted FEN/move positions in `public.engine_games`. The NNUE trainer defaults to data from PeriChess 1.0.0; use `--engine-version all` for all versions. Training is offline and does not change the live engine automatically.
 
 ## Original NNUE training
 
