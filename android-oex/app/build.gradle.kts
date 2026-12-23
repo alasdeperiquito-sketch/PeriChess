@@ -17,6 +17,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += setOf("**/libperichess.so")
         }
     }
 
