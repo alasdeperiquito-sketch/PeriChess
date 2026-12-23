@@ -401,7 +401,8 @@ struct Searcher{
    }
   }
   if(searched==0)best=staticEval;
-  if(e.key==key||e.key==0||e.generation==generation||e.depth<=depth-2){
+  const int replacementMargin=e.generation==generation?2:0;
+  if(e.key==key||e.key==0||depth>=e.depth-replacementMargin){
    int stored=best;
    if(stored>MATE-1000)stored+=ply;else if(stored< -MATE+1000)stored-=ply;
    e={key,bestMove,stored,depth,(best<=originalAlpha?1:(best>=beta?2:0)),generation};
