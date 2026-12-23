@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <enginelist>
+    <!-- OEX catalog must match the engine version packaged in this APK. -->
     <engine
         name="PeriChess 0.4.0"
         filename="libperichess.so"
