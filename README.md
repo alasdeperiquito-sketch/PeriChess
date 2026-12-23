@@ -18,7 +18,7 @@ These are meaningful improvements, not a claim of Stockfish-equivalent strength.
 
 PeriChess 4.1 adds a tactical opponent-forecast pass for root candidates. It checks the opponent's legal immediate replies for profitable captures, checking moves that become mate, and newly exposed undefended pieces (including discovered attacks and fork-like threats). The forecast prioritizes safer candidates and adds a first-iteration safety correction; deeper alpha-beta search remains responsible for validating the move.
 
-The classical evaluator also penalizes exposed kings using attacked escape squares, missing pawn shelter, open files facing enemy rooks/queens and nearby enemy heavy pieces. This is a tactical forecast of concrete board threats, not a claim that the engine can know an opponent's hidden long-term intentions.
+The evaluator (including when experimental NNUE is enabled) also applies a king-safety term for attacked escape squares, missing pawn shelter, open files facing enemy rooks/queens and nearby enemy heavy pieces. This is a tactical forecast of concrete board threats, not a claim that the engine can know an opponent's hidden long-term intentions.
 
 Regression checks: `python tests/opponent_threat_smoke.py build/perichess`.
 
