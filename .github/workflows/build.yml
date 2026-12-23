@@ -1,7 +1,7 @@
 name: Build PeriChess
 on:
   push:
-    branches: [ main ]
+    branches: [ main, architecture-2.0 ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
