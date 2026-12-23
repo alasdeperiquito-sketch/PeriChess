@@ -16,9 +16,9 @@ https://github.com/lichess-bot-devs/lichess-bot
 2. Download/install the lichess-bot bridge from its official repository.
 3. Inside the lichess-bot folder, create an `engines` folder and copy `PeriChess.exe` into it.
 4. Copy this repository's `lichess-bot/config.yml.example` into the lichess-bot folder and rename the copy to `config.yml`.
-5. Create a dedicated Lichess Bot account and generate a personal OAuth token with only the `bot:play` scope. Keep it private. Do not commit it or paste it into chat.
-6. Set the token in the environment variable `LICHESS_BOT_TOKEN` in the terminal session used to launch the bridge.
-7. Follow the bridge's current instructions to upgrade the dedicated account to a Bot account. This is an account-level change; read Lichess's current guidance before confirming it.
+5. Check Lichess account eligibility before registering or changing any account. Lichess's current Terms require users to be at least 15 and legally able to enter a digital contract, or to have authorisation from a parent/legal guardian if younger. Multiple accounts are generally restricted, so do not create an extra account until a parent/guardian and Lichess guidance confirm that a dedicated bot account is permitted for your situation.
+6. The bridge's token guide says an account that has already played games cannot be used as a bot account. Do not convert an existing personal account without checking this and understanding the consequences. Follow the current Lichess Bot account instructions only for an eligible account.
+7. Once the Bot account is legitimately set up, create a personal OAuth token with only the `bot:play` scope. Store it privately in the local `config.yml` token field or in the `LICHESS_BOT_TOKEN` environment variable. Never commit it or paste it into chat.
 8. Start the bridge from its own folder using its documented launch command.
 
 The example configuration is intentionally limited to casual rapid challenges, one game at a time, and human challengers. Do not enable rated play or matchmaking until engine correctness, legal moves and clock handling have been independently validated.
@@ -37,7 +37,9 @@ The current CI smoke tests cover the handshake, a short search and start-positio
 
 ## Lichess rules and limitations
 
-- Bot play requires a dedicated Bot account; normal accounts must not use engine assistance in games.
+- Bot play requires a Bot account; normal accounts must not use engine assistance in games.
+- Lichess's Terms currently require age 15 and legal capacity to enter a digital contract, or parent/legal guardian authorisation for younger users. Check the current Terms with a parent/guardian before registering or using an account.
+- Lichess generally restricts multiple accounts. Confirm that a dedicated Bot account is allowed before creating an additional account.
 - Bot accounts can play challenge games, but not pools or tournaments.
 - Keep the token secret and use only the `bot:play` scope.
 - Start with casual challenges and low concurrency.
@@ -47,6 +49,7 @@ Official references:
 - Official community bridge: https://github.com/lichess-bot-devs/lichess-bot
 - Bridge configuration: https://github.com/lichess-bot-devs/lichess-bot/wiki/Configure-lichess-bot
 - Token instructions: https://github.com/lichess-bot-devs/lichess-bot/wiki/How-to-create-a-Lichess-OAuth-token
+- Lichess Terms of Service: https://lichess.org/terms-of-service
 
 ## Not done automatically
 
