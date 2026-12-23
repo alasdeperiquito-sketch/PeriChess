@@ -68,7 +68,7 @@ jobs:
               p = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True, bufsize=1)
               def send(s):
-                  p.stdin.write(s + "\\n")
+                  p.stdin.write(s + "\n")
                   p.stdin.flush()
 
               send("uci")
@@ -95,7 +95,7 @@ jobs:
                   if not line:
                       break
                   if line.startswith("info ") and " nodes " in line and " time " in line:
-                      m = re.search(r"depth (\\d+).*?nodes (\\d+).*?time (\\d+)", line)
+                      m = re.search(r"depth (\d+).*?nodes (\d+).*?time (\d+)", line)
                       if m:
                           depth, nodes, elapsed = map(int, m.groups())
                           last = (depth, nodes, elapsed)
