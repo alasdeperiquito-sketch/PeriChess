@@ -1,7 +1,7 @@
 {
   "product": "PeriChess",
   "catalogVersion": 1,
-  "defaultEngine": "4.2.0",
+  "defaultEngine": "4.3.0",
   "engines": [
     {
       "version": "0.1.0",
@@ -69,8 +69,14 @@
     {
       "version": "4.2.0",
       "source": "src/main.cpp",
-      "status": "experimental",
+      "status": "archived",
       "description": "Adds SEE-aware capture ordering that demotes materially losing captures without pruning them, and reports nodes per second in standard UCI info lines. Includes the 4.1 tactical opponent forecast and king-safety evaluation. Awaiting 100-game equal-condition Stockfish 13 validation."
+    },
+    {
+      "version": "4.3.0",
+      "source": "src/main.cpp",
+      "status": "experimental",
+      "description": "Applies opponent tactical-exposure forecasts at every root search depth instead of only depth one; detects loose pieces after opponent replies even when already under attack. Includes regression tests for hanging rook and queen positions. Not yet strength-validated against Stockfish 13."
     }
   ],
   "difficultyProfiles": [
