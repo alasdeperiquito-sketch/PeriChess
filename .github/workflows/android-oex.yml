@@ -1,0 +1,59 @@
+name: Android OEX package
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-oex:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          ndk-version: 27.2.12479018
+
+      - name: Build native engine for Android ABIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_SDK_ROOT/ndk/27.2.12479018"
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
+            BUILD_DIR="$RUNNER_TEMP/perichess-$ABI"
+            cmake -S . -B "$BUILD_DIR" \
+              -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$ABI" \
+              -DANDROID_PLATFORM=android-24 \
+              -DANDROID_STL=c++_static \
+              -DCMAKE_BUILD_TYPE=Release
+            cmake --build "$BUILD_DIR" --parallel
+            DEST="android-oex/app/src/main/jniLibs/$ABI"
+            mkdir -p "$DEST"
+            install -m 755 "$BUILD_DIR/perichess" "$DEST/libperichess.so"
+          done
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Package OEX APK
+        run: gradle -p android-oex assembleDebug
+
+      - name: Upload installable debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-OEX-Android-debug
+          path: android-oex/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
