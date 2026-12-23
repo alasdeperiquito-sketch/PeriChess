@@ -94,8 +94,79 @@ std::string moveUci(const Move& m) { std::string s=squareName(m.from)+squareName
 bool applyUci(Position& p,const std::string& uci) { for(const Move& m:legalMoves(p)) if(moveUci(m)==uci) { p=makeMove(p,m); return true; } return false; }
 int pieceValue(char p) { switch(lower(p)){case 'p':return 100;case 'n':return 320;case 'b':return 330;case 'r':return 500;case 'q':return 900;default:return 0;} }
 int evaluate(const Position& p) { int score=0; for(int s=0;s<128;++s)if(valid(s)&&p.board[s]) { char pc=p.board[s]; int sign=color(pc), val=pieceValue(pc); int center=6-(std::abs(2*fileOf(s)-7)+std::abs(2*rankOf(s)-7))/2; if(lower(pc)=='p')val+=(sign==1?rankOf(s):7-rankOf(s))*5; if(lower(pc)=='n'||lower(pc)=='b')val+=center*4; score+=sign*val; } return p.side*score; }
-int negamax(const Position& p,int depth,int alpha,int beta,int ply) { auto moves=legalMoves(p); if(moves.empty())return inCheck(p,p.side)?-MATE+ply:0; if(depth<=0)return evaluate(p); int best=-INF; for(const Move& m:moves) { Position n=makeMove(p,m); int score=-negamax(n,depth-1,-beta,-alpha,ply+1); if(score>best)best=score; if(score>alpha)alpha=score; if(alpha>=beta)break; } return best; }
-Move findBest(const Position& p,int depth) { auto moves=legalMoves(p); if(moves.empty())return {}; std::stable_sort(moves.begin(),moves.end(),[&](const Move&a,const Move&b){return pieceValue(p.board[a.to])>pieceValue(p.board[b.to]);}); Move best=moves.front(); int alpha=-INF; for(const Move& m:moves) { int score=-negamax(makeMove(p,m),depth-1,-INF,-alpha,1); if(score>alpha){alpha=score;best=m;} } return best; }
+int quiescence(const Position& p,int alpha,int beta,int ply) {
+    if(ply>=16) return evaluate(p);
+    const bool check=inCheck(p,p.side);
+    int stand=check?-INF:evaluate(p);
+    if(!check) { if(stand>=beta)return beta; if(stand>alpha)alpha=stand; }
+    auto moves=legalMoves(p);
+    if(moves.empty()) return check?-MATE+ply:0;
+    if(!check) moves.erase(std::remove_if(moves.begin(),moves.end(),[&](const Move& m){
+        return !m.ep && !m.promotion && p.board[m.to]==0;
+    }),moves.end());
+    std::stable_sort(moves.begin(),moves.end(),[&](const Move& x,const Move& y){
+        int xv=pieceValue(p.board[x.to])*10-pieceValue(p.board[x.from]);
+        int yv=pieceValue(p.board[y.to])*10-pieceValue(p.board[y.from]);
+        if(x.ep)xv+=1000; if(y.ep)yv+=1000;
+        if(x.promotion)xv+=pieceValue(x.promotion); if(y.promotion)yv+=pieceValue(y.promotion);
+        return xv>yv;
+    });
+    for(const Move& m:moves) {
+        int score=-quiescence(makeMove(p,m),-beta,-alpha,ply+1);
+        if(score>=beta)return beta;
+        if(score>alpha)alpha=score;
+    }
+    return alpha;
+}
+int negamax(const Position& p,int depth,int alpha,int beta,int ply) {
+    auto moves=legalMoves(p);
+    if(moves.empty())return inCheck(p,p.side)?-MATE+ply:0;
+    if(depth<=0)return quiescence(p,alpha,beta,ply);
+    std::stable_sort(moves.begin(),moves.end(),[&](const Move& x,const Move& y){
+        int xv=pieceValue(p.board[x.to])*10-pieceValue(p.board[x.from]);
+        int yv=pieceValue(p.board[y.to])*10-pieceValue(p.board[y.from]);
+        if(x.ep)xv+=1000; if(y.ep)yv+=1000;
+        if(x.promotion)xv+=pieceValue(x.promotion); if(y.promotion)yv+=pieceValue(y.promotion);
+        return xv>yv;
+    });
+    int best=-INF;
+    for(const Move& m:moves) {
+        int score=-negamax(makeMove(p,m),depth-1,-beta,-alpha,ply+1);
+        if(score>best)best=score;
+        if(score>alpha)alpha=score;
+        if(alpha>=beta)break;
+    }
+    return best;
+}
+Move findBest(const Position& p,int depth) {
+    auto moves=legalMoves(p);
+    if(moves.empty())return {};
+    std::stable_sort(moves.begin(),moves.end(),[&](const Move& x,const Move& y){
+        int xv=pieceValue(p.board[x.to])*10-pieceValue(p.board[x.from]);
+        int yv=pieceValue(p.board[y.to])*10-pieceValue(p.board[y.from]);
+        if(x.ep)xv+=1000; if(y.ep)yv+=1000;
+        if(x.promotion)xv+=pieceValue(x.promotion); if(y.promotion)yv+=pieceValue(y.promotion);
+        return xv>yv;
+    });
+    Move best=moves.front();
+    for(int currentDepth=1;currentDepth<=depth;++currentDepth) {
+        int alpha=-INF;
+        Move iterationBest=best;
+        for(const Move& m:moves) {
+            int score=-negamax(makeMove(p,m),currentDepth-1,-INF,-alpha,1);
+            if(score>alpha) { alpha=score; iterationBest=m; }
+        }
+        best=iterationBest;
+        std::stable_sort(moves.begin(),moves.end(),[&](const Move& x,const Move& y){
+            if(moveUci(x)==moveUci(best))return true;
+            if(moveUci(y)==moveUci(best))return false;
+            int xv=pieceValue(p.board[x.to])*10-pieceValue(p.board[x.from]);
+            int yv=pieceValue(p.board[y.to])*10-pieceValue(p.board[y.from]);
+            return xv>yv;
+        });
+    }
+    return best;
+}
 unsigned long long perft(const Position& p,int depth) { if(depth==0)return 1; unsigned long long nodes=0; for(const Move& m:legalMoves(p))nodes+=perft(makeMove(p,m),depth-1); return nodes; }
 }
 int main(int argc,char**argv) {
