@@ -196,7 +196,7 @@ int kingSafetyPenalty(const Position&p,int side){
  return std::min(penalty,320);
 }
 int evaluate(const Position&p){
- if(useNNUE&&network.loaded)return network.eval(p);
+ if(useNNUE&&network.loaded)return network.eval(p)+p.side*(kingSafetyPenalty(p,-1)-kingSafetyPenalty(p,1));
  int mg=0,eg=0,phase=0;
  int pawns[2][8]{},bishops[2]{},rooksOnFile[2][8]{};
  int king[2]={-1,-1};
