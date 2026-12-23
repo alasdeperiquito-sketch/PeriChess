@@ -29,6 +29,17 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build engine
         run: cmake --build build --config Release --parallel
+      - name: Package standalone UCI engine
+        if: runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
+          Copy-Item build/Release/perichess.exe dist/PeriChess-Engine/PeriChess.exe
+          @"
+          PeriChess Engine
+          UCI chess engine. Select PeriChess.exe as the engine executable in your chess GUI.
+          "@ | Set-Content dist/PeriChess-Engine/README.txt
+          Compress-Archive -Path dist/PeriChess-Engine/* -DestinationPath dist/PeriChess-Engine.zip -Force
+        shell: pwsh
       - name: Set up Python
         if: runner.os == 'Windows'
         uses: actions/setup-python@v5
@@ -60,6 +71,14 @@ jobs:
         if: runner.os == 'Windows'
         run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DMyAppVersion=$env:PERICHESS_VERSION installer/perichess.iss'
         shell: pwsh
+      - name: Upload standalone UCI engine
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-Engine
+          path: dist/PeriChess-Engine.zip
+          if-no-files-found: error
+          retention-days: 30
       - name: Upload Windows installer
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -83,4 +102,6 @@ jobs:
           tag_name: v${{ env.PERICHESS_VERSION }}
           name: PeriChess ${{ env.PERICHESS_VERSION }}
           generate_release_notes: true
-          files: installer-output/PeriChess-Setup.exe
+          files: |
+            installer-output/PeriChess-Setup.exe
+            dist/PeriChess-Engine.zip
