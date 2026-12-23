@@ -40,6 +40,8 @@ jobs:
         run: python tests/perft_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify UCI protocol and search
         run: python tests/uci_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+      - name: Verify optional opening book
+        run: python tests/book_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify NNUE loader and both perspectives
         run: python tests/nnue_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Package Windows UCI engine
@@ -48,7 +50,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
           Copy-Item build/Release/perichess.exe dist/PeriChess-Engine/PeriChess.exe
           @"
-          PeriChess Engine 3.1.0
+          PeriChess Engine 4.0.0
           Standalone UCI chess engine. No graphical interface is included.
           Use PeriChess.exe from a UCI-compatible chess GUI or a Lichess bot bridge.
           "@ | Set-Content dist/PeriChess-Engine/README.txt
