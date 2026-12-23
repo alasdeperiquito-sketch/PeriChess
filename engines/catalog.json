@@ -1,7 +1,7 @@
 {
   "product": "PeriChess",
   "catalogVersion": 1,
-  "defaultEngine": "2.2.0",
+  "defaultEngine": "3.0.0",
   "engines": [
     {
       "version": "0.1.0",
@@ -45,8 +45,14 @@
     {
       "version": "2.2.0",
       "source": "src/main.cpp",
-      "status": "experimental",
+      "status": "archived",
       "description": "Improves tactical move ordering with MVV-LVA and promotion-aware capture ordering. Retains alpha-beta, PVS, iterative deepening, null-move pruning, LMR and quiescence. Development preview; not yet benchmarked against Stockfish 13."
+    },
+    {
+      "version": "3.0.0",
+      "source": "src/main.cpp",
+      "status": "experimental",
+      "description": "Adds tapered middlegame/endgame evaluation with passed, doubled and isolated pawn terms, bishop pair, rook file activity, seventh-rank activity and king shelter/centralization. Retains minimax alpha-beta, PVS, iterative deepening, aspiration windows, TT, LMR, null-move pruning and quiescence. Still experimental pending full regression and Stockfish 13 match."
     }
   ],
   "difficultyProfiles": [
