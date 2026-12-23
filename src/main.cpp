@@ -18,16 +18,19 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#include "bitboards.hpp"
 
 namespace {
 constexpr int INF=32000, MATE=30000, MAX_PLY=128;
 constexpr const char* START_FEN="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 struct Move { int from=-1,to=-1; char promotion=0; bool ep=false,castle=false; };
-struct Position { std::array<char,128> b{}; int side=1,castle=15,ep=-1,half=0,full=1; };
+struct Position { std::array<char,128> b{}; std::array<uint64_t,12> bb{}; int side=1,castle=15,ep=-1,half=0,full=1; };
 int color(char p){return !p?0:(std::isupper((unsigned char)p)?1:-1);}
 char lower(char p){return (char)std::tolower((unsigned char)p);}
 bool valid(int s){return s>=0&&s<128&&!(s&0x88);}
 int fileOf(int s){return s&7;} int rankOf(int s){return s>>4;}
+int bbIndex(char p){const std::string order="PNBRQKpnbrqk";auto i=order.find(p);return i==std::string::npos?-1:(int)i;}
+uint64_t bbSquare(int s){return uint64_t(1)<<(rankOf(s)*8+fileOf(s));}
 std::string sqName(int s){std::string x="a1";x[0]=char('a'+fileOf(s));x[1]=char('1'+rankOf(s));return x;}
 int parseSq(const std::string&s){if(s.size()!=2||s[0]<'a'||s[0]>'h'||s[1]<'1'||s[1]>'8')return -1;return(s[1]-'1')*16+s[0]-'a';}
 bool loadFen(Position&p,const std::string&fen){
@@ -37,14 +40,21 @@ bool loadFen(Position&p,const std::string&fen){
  if(r!=0||f!=8)return false;if(stm=="w")p.side=1;else if(stm=="b")p.side=-1;else return false;
  if(rights!="-")for(char c:rights){if(c=='K')p.castle|=1;else if(c=='Q')p.castle|=2;else if(c=='k')p.castle|=4;else if(c=='q')p.castle|=8;else return false;}
  if(ep!="-"){p.ep=parseSq(ep);if(p.ep<0)return false;}in>>p.half>>p.full;
- int wk=0,bk=0;for(int s=0;s<128;++s)if(valid(s)){wk+=p.b[s]=='K';bk+=p.b[s]=='k';}return wk==1&&bk==1;
+ int wk=0,bk=0;p.bb.fill(0);for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){wk+=p.b[s]=='K';bk+=p.b[s]=='k';p.bb[bbIndex(p.b[s])]|=bbSquare(s);}return wk==1&&bk==1;
 }
 int kingSq(const Position&p,int side){for(int s=0;s<128;++s)if(valid(s)&&p.b[s]==(side==1?'K':'k'))return s;return -1;}
 bool attacked(const Position&p,int t,int by){
- int pd=by*16;for(int df:{-1,1}){int s=t-pd-df;if(valid(s)&&p.b[s]==(by==1?'P':'p'))return true;}
- for(int d:{33,31,18,14,-14,-18,-31,-33}){int s=t+d;if(valid(s)&&p.b[s]==(by==1?'N':'n'))return true;}
- for(int d:{1,-1,16,-16,15,17,-15,-17}){int s=t+d;if(valid(s)&&p.b[s]==(by==1?'K':'k'))return true;}
- for(int d:{1,-1,16,-16,15,17,-15,-17}){int s=t+d,dist=1;while(valid(s)){char q=p.b[s];if(q){if(color(q)==by){char z=lower(q);if(z=='q'||(dist==1&&z=='k')||((d==1||d==-1||d==16||d==-16)&&z=='r')||((d==15||d==17||d==-15||d==-17)&&z=='b'))return true;}break;}s+=d;++dist;}}
+ const int sq=rankOf(t)*8+fileOf(t),f=sq&7,r=sq>>3;
+ uint64_t occ=0;for(uint64_t pieces:p.bb)occ|=pieces;
+ uint64_t pawnSources=0;
+ if(by==1){if(r>0&&f>0)pawnSources|=uint64_t(1)<<(sq-9);if(r>0&&f<7)pawnSources|=uint64_t(1)<<(sq-7);}
+ else{if(r<7&&f>0)pawnSources|=uint64_t(1)<<(sq+7);if(r<7&&f<7)pawnSources|=uint64_t(1)<<(sq+9);}
+ const int pawnIndex=by==1?0:6,knightIndex=by==1?1:7,bishopIndex=by==1?2:8,rookIndex=by==1?3:9,queenIndex=by==1?4:10,kingIndex=by==1?5:11;
+ if(p.bb[pawnIndex]&pawnSources)return true;
+ if(p.bb[knightIndex]&PeriBitboards::knight[sq])return true;
+ if(p.bb[kingIndex]&PeriBitboards::king[sq])return true;
+ if(PeriBitboards::bishopAttacks(sq,occ)&(p.bb[bishopIndex]|p.bb[queenIndex]))return true;
+ if(PeriBitboards::rookAttacks(sq,occ)&(p.bb[rookIndex]|p.bb[queenIndex]))return true;
  return false;
 }
 bool check(const Position&p,int side){int k=kingSq(p,side);return k<0||attacked(p,k,-side);}
@@ -55,7 +65,14 @@ Position play(const Position&p,const Move&m){
  if(pc=='K')n.castle&=~3;if(pc=='k')n.castle&=~12;
  if(m.from==0||m.to==0)n.castle&=~2;if(m.from==7||m.to==7)n.castle&=~1;if(m.from==112||m.to==112)n.castle&=~8;if(m.from==119||m.to==119)n.castle&=~4;
  n.ep=-1;if(lower(pc)=='p'&&std::abs(m.to-m.from)==32)n.ep=(m.to+m.from)/2;
- n.half=(lower(pc)=='p'||cap||m.ep)?0:p.half+1;if(p.side==-1)++n.full;n.side=-p.side;return n;
+ n.half=(lower(pc)=='p'||cap||m.ep)?0:p.half+1;if(p.side==-1)++n.full;n.side=-p.side;
+ n.bb=p.bb;const uint64_t fromBit=bbSquare(m.from),toBit=bbSquare(m.to);n.bb[bbIndex(pc)]&=~fromBit;
+ if(cap)n.bb[bbIndex(cap)]&=~toBit;
+ if(m.ep){const int captured=m.to-p.side*16;n.bb[bbIndex(p.side==1?'p':'P')]&=~bbSquare(captured);}
+ const char placed=m.promotion?(p.side==1?(char)std::toupper((unsigned char)m.promotion):m.promotion):pc;
+ n.bb[bbIndex(placed)]|=toBit;
+ if(m.castle){const int rookFrom=m.to>m.from?m.from+3:m.from-4;const int rookTo=m.to>m.from?m.from+1:m.from-1;const char rook=p.side==1?'R':'r';n.bb[bbIndex(rook)]&=~bbSquare(rookFrom);n.bb[bbIndex(rook)]|=bbSquare(rookTo);}
+ return n;
 }
 void pawnAdd(std::vector<Move>&v,int a,int b,bool ep=false){if(rankOf(b)==0||rankOf(b)==7)for(char c:std::string("qrbn"))v.push_back({a,b,c,ep,false});else v.push_back({a,b,0,ep,false});}
 std::vector<Move> pseudo(const Position&p){
@@ -489,6 +506,8 @@ std::atomic<bool> stopSearch{false};std::thread worker;
 void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 }
 int main(int argc,char**argv){
+ PeriBitboards::init();
+ if(argc==2&&std::string(argv[1])=="--bitboard-selftest"){const bool ok=PeriBitboards::selfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
  if(argc==3&&std::string(argv[1])=="--threat-score-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<predictedOpponentThreatPenalty(p,-p.side)<<'\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--king-safety-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<kingSafetyPenalty(p,p.side)<<'\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--book-key-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<std::hex<<hash(p)<<'\n';return 0;}
@@ -497,7 +516,7 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;int threadCount=1;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 4.3.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name Threads type spin default 1 min 1 max 4\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 5.0.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name Threads type spin default 1 min 1 max 4\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="Threads"){try{threadCount=std::clamp(std::stoi(value),1,4);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
