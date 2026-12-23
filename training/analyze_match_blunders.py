@@ -57,6 +57,7 @@ def main() -> int:
             board = game.board()
             for ply, move in enumerate(game.mainline_moves()):
                 if board.turn == peri_color and len(report) < args.max_moves:
+                    before_fen = board.fen()
                     before, teacher_move = score_cp(teacher, board, peri_color, args.depth)
                     played = move.uci()
                     board.push(move)
@@ -66,7 +67,7 @@ def main() -> int:
                     report.append({
                         "round": game.headers.get("Round", ""),
                         "ply": ply,
-                        "fen_before": board.copy(stack=False).fen() if False else None,
+                        "fen_before": before_fen,
                         "played_move": played,
                         "teacher_best_move": teacher_move,
                         "teacher_score_before_cp": before,
