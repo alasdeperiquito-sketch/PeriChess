@@ -30,8 +30,11 @@ try:
     hello = read_until("uciok")
     if not any("option name Threads type spin default 1 min 1 max 4" in x for x in hello):
         raise RuntimeError("Threads UCI option missing")
+    if not any("option name ThreatAnalysis type check default true" in x for x in hello):
+        raise RuntimeError("ThreatAnalysis UCI option missing")
     for count in (1, 2, 4):
         send(f"setoption name Threads value {count}")
+        send("setoption name ThreatAnalysis value true")
         send("ucinewgame")
         send("position startpos")
         send("go depth 4")
