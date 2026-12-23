@@ -22,7 +22,7 @@ class MainActivity : Activity() {
         webView.loadUrl("file:///android_asset/index.html")
     }
 
-    private inner class SettingsBridge {
+    inner class SettingsBridge {
         @JavascriptInterface
         fun getEngine(): String = preferences.getString("engine", "0.3.0") ?: "0.3.0"
 
