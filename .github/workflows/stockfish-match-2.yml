@@ -6,6 +6,7 @@ on:
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
+      - "training/analyze_match_blunders.py"
       - ".github/workflows/stockfish-match-2.yml"
 
   pull_request:
