@@ -84,6 +84,8 @@ struct NNUE{
 };
 NNUE network;bool useNNUE=false;
 int evaluate(const Position&p){if(useNNUE&&network.loaded)return network.eval(p);int score=0;for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){char pc=p.b[s];int sign=color(pc),v=value(pc);int center=6-(std::abs(2*fileOf(s)-7)+std::abs(2*rankOf(s)-7))/2;if(lower(pc)=='p')v+=(sign==1?rankOf(s):7-rankOf(s))*5;if(lower(pc)=='n'||lower(pc)=='b')v+=center*4;score+=sign*v;}return p.side*score;}
+bool hasNonPawnMaterial(const Position&p,int side){for(int s=0;s<128;++s)if(valid(s)&&color(p.b[s])==side){char t=lower(p.b[s]);if(t=='n'||t=='b'||t=='r'||t=='q')return true;}return false;}
+Position makeNullMove(const Position&p){Position n=p;n.side=-p.side;n.ep=-1;++n.half;if(p.side==-1)++n.full;return n;}
 struct TTEntry{uint64_t key=0;Move best{};int score=0,depth=-1,bound=0;};
 // Keep the hash table alive across consecutive UCI searches.
 std::vector<TTEntry> globalTT;
@@ -95,7 +97,7 @@ struct Searcher{
  bool repeated(uint64_t k)const{return std::count(repetition.begin(),repetition.end(),k)>=2;}
  int scoreMove(const Position&p,const Move&m,const Move&ttm,int ply){if(m.from==ttm.from&&m.to==ttm.to&&m.promotion==ttm.promotion)return 2000000;if(m.promotion)return 1000000+value(m.promotion);char c=p.b[m.to];if(m.ep)c=p.side==1?'p':'P';if(c)return 1000000+value(c)*10-value(p.b[m.from]);if(ply<MAX_PLY){for(int k=0;k<2;++k)if(killers[ply][k].from==m.from&&killers[ply][k].to==m.to)return 900000-k;}return history[p.side==1?0:1][m.from][m.to];}
  int qsearch(const Position&p,int alpha,int beta,int ply){if(ply>=MAX_PLY-1)return evaluate(p);if(stopped())return 0;++nodes;uint64_t key=hash(p);if(repeated(key))return 0;repetition.push_back(key);struct PopQ{std::vector<uint64_t>&v;~PopQ(){v.pop_back();}} pop{repetition};bool chk=check(p,p.side);int stand=chk?-INF:evaluate(p);if(!chk){if(stand>=beta)return beta;if(stand>alpha)alpha=stand;}auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;if(!chk)ms.erase(std::remove_if(ms.begin(),ms.end(),[&](const Move&m){return !m.ep&&!m.promotion&&!p.b[m.to];}),ms.end());std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,{},ply)>scoreMove(p,b,{},ply);});for(auto&m:ms){int sc=-qsearch(play(p,m),-beta,-alpha,ply+1);if(sc>=beta)return beta;if(sc>alpha)alpha=sc;}return alpha;}
- int search(const Position&p,int depth,int alpha,int beta,int ply){
+ int search(const Position&p,int depth,int alpha,int beta,int ply,bool allowNull=true){
   if(stopped())return 0;
   ++nodes;
   if(p.half>=100)return 0;
@@ -123,6 +125,14 @@ struct Searcher{
   }
   const int staticEval=chk?-INF:evaluate(p);
   if(!chk&&depth<=3&&beta<MATE-1000&&staticEval-110*depth>=beta)return staticEval;
+  // Conservative null-move pruning: disabled in check, at shallow depth, and in pawn-only endings.
+  if(allowNull&&!chk&&depth>=3&&beta<MATE-1000&&staticEval>=beta&&hasNonPawnMaterial(p,p.side)){
+   const Position nullPosition=makeNullMove(p);
+   const int reduction=2+depth/4;
+   const int nullScore=-search(nullPosition,depth-1-reduction,-beta,-beta+1,ply+1,false);
+   if(stopped())return 0;
+   if(nullScore>=beta)return nullScore;
+  }
   auto ms=legal(p);
   if(ms.empty())return chk?-MATE+ply:0;
   std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){
