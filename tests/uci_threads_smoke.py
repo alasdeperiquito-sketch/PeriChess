@@ -46,6 +46,27 @@ try:
         if len(parts) < 2 or parts[1] == "0000":
             raise RuntimeError(f"Threads={count}: invalid bestmove {bestmoves[0]!r}")
         print(f"Threads={count}: UCI search OK ({parts[1]})")
+        send("position startpos")
+        send("go nodes 2500")
+        limited = read_until("bestmove")
+        info_nodes = []
+        for line in limited:
+            if line.startswith("info ") and " nodes " in line:
+                try:
+                    info_nodes.append(int(line.split(" nodes ", 1)[1].split()[0]))
+                except (ValueError, IndexError):
+                    pass
+        if not info_nodes or info_nodes[-1] <= 0 or info_nodes[-1] > 4000:
+            raise RuntimeError(f"Threads={count}: shared node limit accounting failed: {info_nodes!r}")
+        print(f"Threads={count}: shared node budget OK ({info_nodes[-1]} nodes)")
+    send("position startpos")
+    send("go infinite")
+    time.sleep(0.15)
+    send("stop")
+    stopped = read_until("bestmove")
+    if not any(x.startswith("bestmove ") for x in stopped):
+        raise RuntimeError("stop did not produce bestmove")
+    print("UCI stop/infinite-search coordination: OK")
 finally:
     try:
         send("quit")
