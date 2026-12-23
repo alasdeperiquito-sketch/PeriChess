@@ -43,7 +43,7 @@ python tests/perft_smoke.py build/perichess
 python tests/uci_smoke.py build/perichess
 python tests/nnue_smoke.py build/perichess
 python tests/book_smoke.py build/perichess
-python -m py_compile training/annotate_pgn_stockfish.py training/train_nnue_teacher.py
+python -m py_compile training/annotate_pgn_stockfish.py training/train_nnue_teacher.py training/analyze_match_blunders.py
 ```
 
 CI builds Linux and Windows engines, validates trainer syntax, checks legal move generation/perft, UCI search and NNUE loading. Android CI packages the UCI/OEX engine for four ABIs.
@@ -52,7 +52,7 @@ CI builds Linux and Windows engines, validates trainer syntax, checks legal move
 
 The connected Supabase project was checked on 2026-12-23: `public.engine_games` contains **5,000 completed games and 325,900 stored positions**. The corpus includes Lichess standard games imported under CC0 and is available through the Learning API. This is a useful game corpus, not an opening book and not proof that the engine has learned from those positions.
 
-Do not blindly add duplicates or treat every position as an equally good target. The new teacher pipeline can annotate licensed PGNs with local Stockfish evaluations and train a PCNNUE01 candidate with game-level train/validation separation. Example: `python training/annotate_pgn_stockfish.py --pgn games.pgn --engine ./stockfish --output training/data/teacher.jsonl --depth 12`; then `python training/train_nnue_teacher.py --input training/data/teacher.jsonl`. The generated candidate remains experimental until tactical regression tests and equal-condition matches support promotion. The current network was trained from game outcomes, which are noisy position labels, and must remain experimental.
+Do not blindly add duplicates or treat every position as an equally good target. The new teacher pipeline can annotate licensed PGNs with local Stockfish evaluations and train a PCNNUE01 candidate with game-level train/validation separation. Example: `python training/annotate_pgn_stockfish.py --pgn games.pgn --engine ./stockfish --output training/data/teacher.jsonl --depth 12`; then `python training/train_nnue_teacher.py --input training/data/teacher.jsonl`. After a match, inspect mistakes with `python training/analyze_match_blunders.py --pgn artifacts/perichess-vs-stockfish13.pgn --engine ./stockfish --output artifacts/blunders.json --depth 12`. The generated candidate remains experimental until tactical regression tests and equal-condition matches support promotion. The current network was trained from game outcomes, which are noisy position labels, and must remain experimental.
 
 ## Android
 
