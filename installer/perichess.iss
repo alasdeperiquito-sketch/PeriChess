@@ -1,5 +1,7 @@
 #define MyAppName "PeriChess"
-#define MyAppVersion "0.4.0"
+#ifndef MyAppVersion
+  #define MyAppVersion "0.4.0"
+#endif
 #define MyAppPublisher "PeriChess"
 #define MyAppExeName "PeriChess.exe"
 [Setup]
