@@ -35,21 +35,42 @@ def main() -> int:
     perichess_results = {"wins": 0, "draws": 0, "losses": 0}
     perichess_score = 0.0
     pgn_games = []
+    opening_lines = [
+        ["e2e4", "e7e5", "g1f3", "b8c6"],
+        ["d2d4", "d7d5", "c2c4", "e7e6"],
+        ["c2c4", "e7e5", "b1c3", "g8f6"],
+        ["g1f3", "d7d5", "g2g3", "c7c5"],
+        ["e2e4", "c7c5", "g1f3", "d7d6"],
+        ["d2d4", "g8f6", "c2c4", "e7e6"],
+        ["e2e4", "e7e6", "d2d4", "d7d5"],
+        ["c2c4", "c7c5", "g2g3", "g7g6"],
+        ["e2e4", "c7c6", "d2d4", "d7d5"],
+        ["d2d4", "f7f5", "c2c4", "g8f6"],
+    ]
     try:
         perichess.configure({"Hash": args.hash_mb})
         stockfish.configure({"Hash": args.hash_mb})
         for index in range(args.games):
             board = chess.Board()
             perichess_white = index % 2 == 0
+            opening = opening_lines[index % len(opening_lines)]
+            for uci in opening:
+                move = chess.Move.from_uci(uci)
+                if move not in board.legal_moves:
+                    raise RuntimeError(f"Invalid test opening move {uci}")
+                board.push(move)
             game = chess.pgn.Game()
             game.headers["Event"] = "PeriChess 1.0.0 vs Stockfish 13"
             game.headers["Site"] = "GitHub Actions"
             game.headers["Round"] = str(index + 1)
+            game.headers["OpeningSeed"] = " ".join(opening)
             game.headers["White"] = "PeriChess 1.0.0" if perichess_white else "Stockfish 13"
             game.headers["Black"] = "Stockfish 13" if perichess_white else "PeriChess 1.0.0"
             game.headers["TimeControl"] = f"{args.move_time:g}s/move"
             game.headers["Termination"] = "normal"
             node = game
+            for move in board.move_stack:
+                node = node.add_variation(move)
             for _ in range(args.max_plies):
                 if board.is_game_over(claim_draw=True):
                     break
