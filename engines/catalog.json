@@ -1,7 +1,7 @@
 {
   "product": "PeriChess",
   "catalogVersion": 1,
-  "defaultEngine": "4.1.0",
+  "defaultEngine": "4.2.0",
   "engines": [
     {
       "version": "0.1.0",
@@ -63,8 +63,14 @@
     {
       "version": "4.1.0",
       "source": "src/main.cpp",
-      "status": "experimental",
+      "status": "archived",
       "description": "Adds tactical opponent-reply forecasting for profitable captures, checks/mates and newly exposed pieces, plus king-safety evaluation for attacked escape squares, pawn shelter, open files and nearby enemy heavy pieces. Forecast is a tactical aid; search remains responsible for validating lines. Not benchmarked against Stockfish 13."
+    },
+    {
+      "version": "4.2.0",
+      "source": "src/main.cpp",
+      "status": "experimental",
+      "description": "Adds SEE-aware capture ordering that demotes materially losing captures without pruning them, and reports nodes per second in standard UCI info lines. Includes the 4.1 tactical opponent forecast and king-safety evaluation. Awaiting 100-game equal-condition Stockfish 13 validation."
     }
   ],
   "difficultyProfiles": [

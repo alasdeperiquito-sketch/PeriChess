@@ -2,7 +2,7 @@
 <enginelist>
     <!-- OEX catalog must match the engine version packaged in this APK. -->
     <engine
-        name="PeriChess 4.0.0"
+        name="PeriChess 4.2.0"
         filename="libperichess.so"
         target="arm64-v8a|armeabi-v7a|x86_64|x86" />
 </enginelist>

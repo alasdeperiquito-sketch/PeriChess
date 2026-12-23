@@ -300,7 +300,12 @@ struct Searcher{
   const bool capture=victim!=0;
   if(m.promotion)return 1500000+value(m.promotion)*8+(capture?value(victim)*16-value(p.b[m.from]):0);
   // MVV-LVA: prefer captures of valuable pieces by the least valuable attacker.
-  if(capture)return 1200000+value(victim)*16-value(p.b[m.from])+staticExchange(p,m)*8;
+  if(capture){
+   const int see=staticExchange(p,m);
+   const int mvvLva=value(victim)*16-value(p.b[m.from]);
+   // Losing captures remain searchable, but are ordered behind sound captures and forcing quiet moves.
+   return (see<0?600000:1200000)+mvvLva+see*16;
+  }
   if(ply<MAX_PLY){
    for(int k=0;k<2;++k)
     if(killers[ply][k].from==m.from&&killers[ply][k].to==m.to)return 900000-k;
@@ -467,8 +472,9 @@ struct Searcher{
       std::chrono::steady_clock::now()-started).count());
     {
      std::lock_guard<std::mutex>g(outputMutex);
+     const uint64_t nps=nodes*1000ULL/(uint64_t)elapsed;
      std::cout<<"info depth "<<d<<" score cp "<<best<<" nodes "<<nodes
-              <<" time "<<elapsed<<" pv "<<uciMove(rootBest)<<std::endl;
+              <<" time "<<elapsed<<" nps "<<nps<<" pv "<<uciMove(rootBest)<<std::endl;
     }
     break;
    }
@@ -481,15 +487,15 @@ std::atomic<bool> stopSearch{false};std::thread worker;
 void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 }
 int main(int argc,char**argv){
- if(argc==3&&std::string(argv[1])=="--threat-score-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<predictedOpponentThreatPenalty(p,-p.side)<<'\\n';return 0;}
- if(argc==3&&std::string(argv[1])=="--king-safety-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<kingSafetyPenalty(p,p.side)<<'\\n';return 0;}
+ if(argc==3&&std::string(argv[1])=="--threat-score-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<predictedOpponentThreatPenalty(p,-p.side)<<'\n';return 0;}
+ if(argc==3&&std::string(argv[1])=="--king-safety-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<kingSafetyPenalty(p,p.side)<<'\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--book-key-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<std::hex<<hash(p)<<'\n';return 0;}
  if((argc==3&&std::string(argv[1])=="--perft")||(argc==4&&std::string(argv[1])=="--perft-fen")){Position p;bool ok=argc==3?loadFen(p,START_FEN):loadFen(p,argv[3]);if(!ok)return 2;std::function<uint64_t(const Position&,int)>perft=[&](const Position&x,int d)->uint64_t{if(!d)return 1;uint64_t n=0;for(auto&m:legal(x))n+=perft(play(x,m),d-1);return n;};std::cout<<perft(p,std::max(0,std::atoi(argv[2])))<<'\n';return 0;}
  if(argc==4&&std::string(argv[1])=="--nnue-eval"){Position p;if(!loadFen(p,argv[3]))return 2;if(!network.load(argv[2]))return 3;std::cout<<network.eval(p)<<'\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 4.1.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 4.2.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}

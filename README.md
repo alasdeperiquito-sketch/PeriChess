@@ -1,6 +1,6 @@
 # PeriChess Engine
 
-## PeriChess 4.1.0 — experimental strength branch
+## PeriChess 4.2.0 — experimental tactical-strength branch
 
 PeriChess is an independently developed C++20 UCI/OEX chess engine. This repository focuses on the engine, search, evaluation, regression tests and offline training tools; it does not include a chess GUI.
 
@@ -16,7 +16,7 @@ These are meaningful improvements, not a claim of Stockfish-equivalent strength.
 
 ### Opponent intelligence and king safety
 
-PeriChess 4.1 adds a tactical opponent-forecast pass for root candidates. It checks the opponent's legal immediate replies for profitable captures, checking moves that become mate, and newly exposed undefended pieces (including discovered attacks and fork-like threats). The forecast prioritizes safer candidates and adds a first-iteration safety correction; deeper alpha-beta search remains responsible for validating the move.
+PeriChess 4.1 added a tactical opponent-forecast pass for root candidates. It checks the opponent's legal immediate replies for profitable captures, checking moves that become mate, and newly exposed undefended pieces (including discovered attacks and fork-like threats). The forecast prioritizes safer candidates and adds a first-iteration safety correction; deeper alpha-beta search remains responsible for validating the move. PeriChess 4.2 also uses static-exchange evaluation (SEE) to demote materially losing captures in move ordering without pruning them, and reports NPS in standard UCI `info` lines.
 
 The evaluator (including when experimental NNUE is enabled) also applies a king-safety term for attacked escape squares, missing pawn shelter, open files facing enemy rooks/queens and nearby enemy heavy pieces. This is a tactical forecast of concrete board threats, not a claim that the engine can know an opponent's hidden long-term intentions.
 
@@ -52,6 +52,7 @@ python tests/uci_smoke.py build/perichess
 python tests/nnue_smoke.py build/perichess
 python tests/book_smoke.py build/perichess
 python tests/opponent_threat_smoke.py build/perichess
+python tests/uci_nps_smoke.py build/perichess
 python -m py_compile training/annotate_pgn_stockfish.py training/train_nnue_teacher.py training/analyze_match_blunders.py
 ```
 
@@ -65,14 +66,14 @@ Do not blindly add duplicates or treat every position as an equally good target.
 
 ## Android
 
-The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.1.0 uses versionCode 41.
+The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.2.0 uses versionCode 42.
 
 ## Benchmark status
 
-A 40-game, color-balanced Stockfish 13 benchmark is configured at equal 2-second-per-move limits and equal 32 MiB hash. Until that run completes and the PGNs are reviewed, no Elo or Stockfish-equivalence claim is made.
+A 100-game, color-balanced Stockfish 13 validation is configured at equal 2-second-per-move limits and equal 32 MiB hash. The workflow also analyzes up to 1,200 PeriChess moves with Stockfish 13 as a teacher and stores a blunder/mistake report. Results are still pending; no Elo or Stockfish-equivalence claim is made.
 
 
-## PeriChess 4.0 development branch
+## Earlier PeriChess 4.0 development branch
 
 The branch perichess-4.0-complete-roadmap integrates SEE-aware move ordering, attacked-destination safety ordering, passed-pawn king-distance terms in endgames, and an optional weighted opening-book interface. The opening book is optional and disabled by default; see docs/OPENING_BOOK.md for its format. See docs/PERI_CHESS_4_ROADMAP.md for a clear implemented-versus-pending checklist and docs/OPENING_BOOK.md for the book format.
 
