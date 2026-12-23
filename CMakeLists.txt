@@ -18,3 +18,8 @@ if(MSVC)
 else()
   target_compile_options(perichess PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+if(ANDROID)
+  # Android 15+ devices may use 16 KiB memory pages.
+  target_link_options(perichess PRIVATE "-Wl,-z,max-page-size=16384")
+endif()
