@@ -26,7 +26,7 @@ python tests/tactical_exposure_regression.py build/perichess`.
 
 ## PeriChess 5.0 development
 
-The `perichess-5.0-quadcore` branch is the active 5.0 implementation. Completed in this step: incremental per-piece bitboards; generated rook/bishop Magic Bitboard tables using precomputed multipliers; bitboard attack detection; bitboard move generation for sliders, knights and kings; and exhaustive magic-table plus start-position perft regression tests. The branch also contains an initial Lazy-SMP-style parallel search from step 1, but its workers are still similar searches rather than four specialist agents. Remaining work includes deeper tactical improvements, stronger shared search coordination, TT optimization and a fuller bitboard migration. All changes remain subject to CI and OEX verification.
+The `perichess-5.0-quadcore` branch now includes: four worker roles (authoritative search, independent exploration, tactical-defense probe and opponent-response search); atomic stop/node coordination; root-move hints; age/depth-aware TT replacement; 1–4 thread UCI configuration; incremental classical material/PST/phase accumulators; bitboard-based NNUE feature gathering; checking-move ordering; optional `ThreatAnalysis`; hybrid bitboard/0x88 move generation; and exhaustive Magic Bitboard, perft and incremental-evaluation consistency tests. The NNUE hidden-layer accumulator is still recomputed from the bitboard feature set on each evaluation rather than incrementally updated. This remains a development branch until current CI, Android OEX and controlled tournament gates complete.
 
 ## Build
 
@@ -41,7 +41,9 @@ The executable is `build/perichess` (Linux/macOS) or `build/Release/perichess.ex
 
 ## UCI options
 
-- `Hash`: transposition table allocation in MiB (1–2048).
+- `Hash`: transposition table allocation in MiB (1–2048; divided across active workers).
+- `Threads`: worker count (1–4; default 1).
+- `ThreatAnalysis`: enable/disable root tactical forecasting.
 - `UseNNUE`: enable a successfully loaded PeriChess PCNNUE01 network.
 - `EvalFile`: path to a compatible `.nnue` file.
 - `Clear Hash`: clear the persistent transposition table.
@@ -62,7 +64,7 @@ python tests/uci_nps_smoke.py build/perichess
 python -m py_compile training/annotate_pgn_stockfish.py training/train_nnue_teacher.py training/analyze_match_blunders.py
 ```
 
-CI builds Linux and Windows engines, validates trainer syntax, checks legal move generation/perft, UCI search and NNUE loading. Android CI packages the UCI/OEX engine for four ABIs.
+CI builds Linux and Windows engines, validates trainer syntax, exhaustively checks Magic Bitboard occupancies, start-position and Kiwipete perft, incremental classical-evaluation caches, UCI/Threads behavior, tactical regressions and NNUE feature mapping. The NPS benchmark compares 1, 2, 3 and 4 threads on the same position set. Android CI packages the UCI/OEX engine for four ABIs.
 
 ## Learning database
 
@@ -83,4 +85,4 @@ A 100-game, color-balanced Stockfish 13 validation is configured at equal 2-seco
 
 The branch perichess-4.0-complete-roadmap integrates SEE-aware move ordering, attacked-destination safety ordering, passed-pawn king-distance terms in endgames, and an optional weighted opening-book interface. The opening book is optional and disabled by default; see docs/OPENING_BOOK.md for its format. See docs/PERI_CHESS_4_ROADMAP.md for a clear implemented-versus-pending checklist and docs/OPENING_BOOK.md for the book format.
 
-Important: PeriChess 5.0 is a development branch. The current representation is hybrid (bitboards plus mailbox), and parallel search is an early Lazy SMP implementation. A specialist-worker coordinator, complete bitboard conversion, tablebase integration, and validated Stockfish teacher-labelled NNUE training are not yet complete. The engine must pass CI and controlled matches before any strength claim or release.
+Important: PeriChess 5.0 is a development branch. The representation remains hybrid (bitboards plus mailbox), and parallel search is an early four-role coordinator rather than a mature shared-TT SMP engine. The NNUE accumulator is not yet incremental, tablebase integration is absent, and the Stockfish teacher-labelled network remains experimental. The engine must pass the latest CI, OEX verification and controlled color-balanced matches before any strength claim or release.
