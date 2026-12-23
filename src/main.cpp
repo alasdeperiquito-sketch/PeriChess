@@ -76,10 +76,17 @@ Position play(const Position&p,const Move&m){
 }
 void pawnAdd(std::vector<Move>&v,int a,int b,bool ep=false){if(rankOf(b)==0||rankOf(b)==7)for(char c:std::string("qrbn"))v.push_back({a,b,c,ep,false});else v.push_back({a,b,0,ep,false});}
 std::vector<Move> pseudo(const Position&p){
+ uint64_t occupancy=0;for(uint64_t pieces:p.bb)occupancy|=pieces;
  std::vector<Move>v;for(int a=0;a<128;++a){if(!valid(a)){a+=7;continue;}char pc=p.b[a];if(!pc||color(pc)!=p.side)continue;char t=lower(pc);
  if(t=='p'){int d=p.side*16,b=a+d;if(valid(b)&&!p.b[b]){pawnAdd(v,a,b);int c=a+2*d;if(rankOf(a)==(p.side==1?1:6)&&!p.b[c])v.push_back({a,c});}for(int df:{-1,1}){int c=a+d+df;if(valid(c)&&((p.b[c]&&color(p.b[c])==-p.side)||c==p.ep)){if(c==p.ep)pawnAdd(v,a,c,true);else pawnAdd(v,a,c);}}continue;}
- if(t=='n'){for(int d:{33,31,18,14,-14,-18,-31,-33}){int b=a+d;if(valid(b)&&color(p.b[b])!=p.side)v.push_back({a,b});}continue;}
- for(int d:{1,-1,16,-16,15,17,-15,-17}){bool diag=(d==15||d==17||d==-15||d==-17);if((t=='b'&&!diag)||(t=='r'&&diag))continue;int b=a+d;while(valid(b)){if(color(p.b[b])==p.side)break;if(lower(p.b[b])!='k')v.push_back({a,b});if(p.b[b]||t=='k')break;b+=d;}}
+ if(t=='n'||t=='k'||t=='b'||t=='r'||t=='q'){
+  const int sq=rankOf(a)*8+fileOf(a);uint64_t targets=0;
+  if(t=='n')targets=PeriBitboards::knight[sq];
+  else if(t=='k')targets=PeriBitboards::king[sq];
+  else if(t=='b'||t=='q')targets|=PeriBitboards::bishopAttacks(sq,occupancy);
+  if(t=='r'||t=='q')targets|=PeriBitboards::rookAttacks(sq,occupancy);
+  while(targets){const int dst=std::countr_zero(targets);targets&=targets-1;const int b=(dst/8)*16+(dst%8);if(color(p.b[b])!=p.side&&lower(p.b[b])!='k')v.push_back({a,b});}
+ }
  if(t=='k'&&a==(p.side==1?4:116)&&!check(p,p.side)){int ks=p.side==1?1:4,qs=p.side==1?2:8;char rook=p.side==1?'R':'r';if((p.castle&ks)&&p.b[a+3]==rook&&!p.b[a+1]&&!p.b[a+2]&&!attacked(p,a+1,-p.side)&&!attacked(p,a+2,-p.side))v.push_back({a,a+2,0,false,true});if((p.castle&qs)&&p.b[a-4]==rook&&!p.b[a-1]&&!p.b[a-2]&&!p.b[a-3]&&!attacked(p,a-1,-p.side)&&!attacked(p,a-2,-p.side))v.push_back({a,a-2,0,false,true});}
  }return v;
 }
