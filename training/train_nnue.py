@@ -186,7 +186,7 @@ def save_nnue(model: PeriChessNNUE, output: Path, metadata: dict[str, Any]) -> N
 def main() -> int:
     parser = argparse.ArgumentParser(description="Train an original PeriChess NNUE-style evaluation network.")
     parser.add_argument("--api", default=os.getenv("PERICHESS_LEARNING_API", DEFAULT_API))
-    parser.add_argument("--engine-version", default="all", help="Train only on this recorded engine version; use all for every version")
+    parser.add_argument("--engine-version", default="0.4.0", help="Train only on this recorded engine version; use all for every version")
     parser.add_argument("--epochs", type=int, default=20)
     parser.add_argument("--batch-size", type=int, default=256)
     parser.add_argument("--learning-rate", type=float, default=0.001)
