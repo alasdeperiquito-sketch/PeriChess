@@ -21,7 +21,7 @@ ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=admin
 SetupLogging=yes
 [Files]
-Source: "..\dist\PeriChess.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\PeriChess\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{group}\PeriChess"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\PeriChess"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
