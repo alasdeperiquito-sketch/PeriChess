@@ -1,9 +1,9 @@
 name: Build PeriChess Engine
 on:
   push:
-    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence ]
+    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.2-tactical-strength ]
   pull_request:
-    branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence ]
+    branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.2-tactical-strength ]
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  PERICHESS_VERSION: 4.1.0
+  PERICHESS_VERSION: 4.2.0
 
 jobs:
   build:
@@ -51,6 +51,8 @@ jobs:
           path: artifacts/nps/
           if-no-files-found: error
           retention-days: 30
+      - name: Verify UCI NPS reporting
+        run: python tests/uci_nps_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify forced mate tactical positions
         run: python tests/tactical_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify opponent threat prediction and king safety
