@@ -67,7 +67,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Automatically upload new PGN exports from a folder.")
     parser.add_argument("folder", type=Path, help="Folder where completed PGN exports are saved")
     parser.add_argument("--api", default=os.getenv("PERICHESS_LEARNING_API", API_DEFAULT))
-    parser.add_argument("--version", default="0.4.0")
+    parser.add_argument("--version", default="1.0.0")
     parser.add_argument("--opponent", default="Chessis")
     parser.add_argument("--interval", type=int, default=10, help="Folder scan interval in seconds")
     parser.add_argument("--once", action="store_true", help="Scan once and exit")
