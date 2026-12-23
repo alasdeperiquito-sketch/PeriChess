@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  PERICHESS_VERSION: 0.4.${{ github.run_number }}
+  PERICHESS_VERSION: 1.0.0
 
 jobs:
   build:
@@ -44,7 +44,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
           Copy-Item build/Release/perichess.exe dist/PeriChess-Engine/PeriChess.exe
           @"
-          PeriChess Engine 0.4
+          PeriChess Engine 1.0.0
           Standalone UCI chess engine. No graphical interface is included.
           Use PeriChess.exe from a UCI-compatible chess GUI or a Lichess bot bridge.
           "@ | Set-Content dist/PeriChess-Engine/README.txt
