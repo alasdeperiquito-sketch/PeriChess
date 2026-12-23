@@ -1,0 +1,66 @@
+name: PeriChess vs Stockfish 13 match
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ architecture-2.0 ]
+    paths:
+      - "tests/stockfish_match.py"
+      - ".github/workflows/stockfish-match.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-stockfish13-match
+  cancel-in-progress: false
+
+jobs:
+  match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: perichess
+      - uses: actions/checkout@v4
+        with:
+          repository: official-stockfish/Stockfish
+          ref: sf_13
+          path: stockfish13
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+          python -m pip install "python-chess==1.999"
+      - name: Build PeriChess 1.0.0
+        run: |
+          cmake -S perichess -B perichess/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build perichess/build --parallel 2
+      - name: Build official Stockfish 13
+        run: |
+          make -C stockfish13/src -j2 build ARCH=x86-64
+          test -x stockfish13/src/stockfish
+      - name: Run 20 color-balanced games at 2 seconds per move
+        run: |
+          python perichess/tests/stockfish_match.py \
+            --perichess perichess/build/perichess \
+            --stockfish stockfish13/src/stockfish \
+            --games 20 \
+            --move-time 2 \
+            --hash-mb 32 \
+            --max-plies 300 \
+            --pgn perichess/artifacts/perichess-vs-stockfish13.pgn \
+            --summary perichess/artifacts/match-summary.json
+      - name: Upload match PGNs and results
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-vs-Stockfish13-2s-20games
+          path: |
+            perichess/artifacts/perichess-vs-stockfish13.pgn
+            perichess/artifacts/match-summary.json
+          if-no-files-found: error
+          retention-days: 30
