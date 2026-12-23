@@ -38,6 +38,8 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Verify bitboards, magic tables and perft
         run: python tests/bitboards_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+      - name: Verify incremental evaluation accumulators
+        run: python tests/eval_cache_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify start-position move generation
         run: python tests/perft_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify UCI protocol and search
