@@ -1,12 +1,18 @@
 # PeriChess Engine
 
-## Engine 2.2.0 (development preview)
+## PeriChess 3.0.0 — experimental strength branch
 
-PeriChess is an independently developed C++20 chess engine. This branch focuses on the engine only: legal move generation, UCI, search, evaluation, regression tests and offline training tools. It does not include a graphical interface.
+PeriChess is an independently developed C++20 UCI/OEX chess engine. This repository focuses on the engine, search, evaluation, regression tests and offline training tools; it does not include a chess GUI.
 
-The 2.2.0 development preview builds on 2.1. It improves tactical move ordering with MVV-LVA (most-valuable-victim, least-valuable-attacker), prioritizes promotions including promotion captures, and retains transposition-table ordering, killers, history heuristics, PVS, aspiration windows, LMR, null-move pruning and quiescence. The engine already uses minimax with alpha-beta pruning; this release improves which branches are examined first, rather than claiming to enumerate every legal continuation in under one second. These are independent search techniques; they do not make PeriChess equivalent to Stockfish or prove a particular playing strength.
+### Search tree
 
-**Release status:** development preview. PeriChess has not yet passed a statistically meaningful strength test against Stockfish 13. Null-move pruning and all new search changes remain experimental pending tactical/endgame regression tests and equal-time matches. The Android package is a UCI/OEX engine provider, not a game interface. Passing build and smoke tests is necessary, but not sufficient, for a stable release.
+The engine already uses a minimax/negamax search tree with alpha-beta pruning. PeriChess 3.0 retains iterative deepening, principal-variation search (PVS), aspiration windows, transposition-table caching, quiescence search, late-move reductions, conservative null-move pruning, killer/history ordering and MVV-LVA capture ordering. This is the tree-search approach sometimes described as a family tree: each candidate move creates a child position, the opponent's replies create grandchildren, and alpha-beta bounds prune branches that cannot change the decision.
+
+### Evaluation upgrade
+
+The classical evaluator now blends middlegame and endgame scores using material phase. It includes material, piece centrality/activity, pawn advancement, passed-pawn bonuses, doubled and isolated pawn penalties, bishop-pair bonuses, rook open/semi-open file bonuses, seventh-rank rook activity and a basic king-shelter/king-centralization blend. An optional PCNNUE01 evaluator can still be loaded, but the currently trained outcome-labelled network remains experimental and is not enabled by default.
+
+These are meaningful improvements, not a claim of Stockfish-equivalent strength. The engine is still based on a 0x88 board representation and single-threaded search; a modern bitboard move generator, incremental NNUE accumulator, SIMD inference, parallel search and much stronger teacher-labelled training remain major future milestones.
 
 ## Build
 
@@ -22,10 +28,11 @@ The executable is `build/perichess` (Linux/macOS) or `build/Release/perichess.ex
 ## UCI options
 
 - `Hash`: transposition table allocation in MiB (1–2048).
-- `UseNNUE`: enable the loaded PeriChess PCNNUE01 network.
-- `EvalFile`: path to a compatible `.nnue` file.\n- `Clear Hash`: clear the persistent transposition table.
+- `UseNNUE`: enable a successfully loaded PeriChess PCNNUE01 network.
+- `EvalFile`: path to a compatible `.nnue` file.
+- `Clear Hash`: clear the persistent transposition table.
 
-Without a valid NNUE file, the engine uses its classical evaluator. NNUE inference is optional; the network weights must be trained separately and validated before use.
+Without a valid NNUE file, the engine uses the new classical evaluator.
 
 ## Tests
 
@@ -35,24 +42,18 @@ python tests/uci_smoke.py build/perichess
 python tests/nnue_smoke.py build/perichess
 ```
 
-CI builds on Windows and Ubuntu, checks Python trainer syntax, verifies start-position perft through depth 4, runs a UCI search smoke test, and checks PCNNUE01 loading and feature mapping for both sides to move.
+CI builds Linux and Windows engines, validates trainer syntax, checks legal move generation/perft, UCI search and NNUE loading. Android CI packages the UCI/OEX engine for four ABIs.
 
-## Learning pipeline and data
+## Learning database
 
-Render hosts the Learning API and keeps the Supabase service-role key server-side. Completed PGNs can be uploaded with `training/upload_game.py`; the API stores each game and its extracted FEN/move positions in `public.engine_games`.
+The connected Supabase project was checked on 2026-12-23: `public.engine_games` contains **5,000 completed games and 325,900 stored positions**. The corpus includes Lichess standard games imported under CC0 and is available through the Learning API. This is a useful game corpus, not an opening book and not proof that the engine has learned from those positions.
 
-The repository includes a bounded Lichess standard-games CC0 import. The initial import contains 1,000 completed games and 61,169 positions. These are stored training examples, not an opening book and not evidence that the engine has learned from them.
+Do not blindly add duplicates or treat every position as an equally good target. The next data-quality milestone is to annotate positions with trusted teacher evaluations (for example, Stockfish analysis generated in a controlled training pipeline), split train/validation by whole game, and compare candidate networks in matches before promotion. The current network was trained from game outcomes, which are noisy position labels, and must remain experimental.
 
-## Experimental NNUE training
+## Android
 
-See [training/NNUE.md](training/NNUE.md). The trainer defaults to all completed games, including the Lichess CC0 corpus. A GitHub Actions workflow can train a candidate network and publish it as an artifact. Training is offline: it does not silently replace the live engine, Windows executable or Android OEX package. A candidate model must pass inference checks and playing-strength evaluation before promotion.
+The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 3.0.0 uses versionCode 30.
 
-The currently published network remains experimental and outcome-trained; it is not enabled by default. It is not Stockfish's HalfKP architecture, and its validation loss previously worsened during training. No strength claim is made.
+## Benchmark status
 
-## Lichess
-
-PeriChess speaks UCI and is designed to work with a UCI-to-Lichess bot bridge. See [docs/LICHESS.md](docs/LICHESS.md). Online bot deployment and live-game validation are separate steps.
-
-## Historical engines
-
-The `engines/` directory preserves earlier engine source snapshots. New engine work is kept separate from those historical versions.
+A 40-game, color-balanced Stockfish 13 benchmark is configured at equal 2-second-per-move limits and equal 32 MiB hash. Until that run completes and the PGNs are reviewed, no Elo or Stockfish-equivalence claim is made.
