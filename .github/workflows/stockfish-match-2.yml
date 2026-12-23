@@ -1,8 +1,8 @@
-name: PeriChess 4.2.0 vs Stockfish 13 — 100 game validation
+name: PeriChess 4.3.0 vs Stockfish 13 — 100 game validation
 
 on:
   push:
-    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.2-tactical-strength ]
+    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-tactical-strength ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
@@ -10,7 +10,7 @@ on:
       - ".github/workflows/stockfish-match-2.yml"
 
   pull_request:
-    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.2-tactical-strength ]
+    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-tactical-strength ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: perichess-4.2-stockfish13-match
+  group: perichess-4.3-stockfish13-match
   cancel-in-progress: false
 
 jobs:
@@ -62,22 +62,22 @@ jobs:
             --move-time 2 \
             --hash-mb 32 \
             --max-plies 300 \
-            --pgn perichess/artifacts/perichess-4.2-vs-stockfish13.pgn \
-            --summary perichess/artifacts/match-summary-4.2.json
+            --pgn perichess/artifacts/perichess-4.3-vs-stockfish13.pgn \
+            --summary perichess/artifacts/match-summary-4.3.json
       - name: Analyze PeriChess mistakes with Stockfish teacher
         run: |
           python perichess/training/analyze_match_blunders.py \
-            --pgn perichess/artifacts/perichess-4.2-vs-stockfish13.pgn \
+            --pgn perichess/artifacts/perichess-4.3-vs-stockfish13.pgn \
             --engine stockfish13/src/stockfish \
-            --output perichess/artifacts/blunder-analysis-4.2.json \
+            --output perichess/artifacts/blunder-analysis-4.3.json \
             --depth 10 --max-moves 1200 --hash-mb 128
       - name: Upload match PGNs, results and blunder analysis
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-4.2-vs-Stockfish13-2s-100games
+          name: PeriChess-4.3-vs-Stockfish13-2s-100games
           path: |
-            perichess/artifacts/perichess-4.2-vs-stockfish13.pgn
-            perichess/artifacts/match-summary-4.2.json
-            perichess/artifacts/blunder-analysis-4.2.json
+            perichess/artifacts/perichess-4.3-vs-stockfish13.pgn
+            perichess/artifacts/match-summary-4.3.json
+            perichess/artifacts/blunder-analysis-4.3.json
           if-no-files-found: error
           retention-days: 30
