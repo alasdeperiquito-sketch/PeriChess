@@ -1,0 +1,26 @@
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "org.perichess.oex"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "org.perichess.oex"
+        minSdk = 24
+        targetSdk = 28
+        versionCode = 1
+        versionName = "0.1.0"
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    lint {
+        abortOnError = true
+    }
+}
