@@ -6,10 +6,11 @@ from typing import Literal
 import chess
 import chess.pgn
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="PeriChess Learning API", version="0.1.0")
+app = FastAPI(title="PeriChess Learning API", version="0.2.0")
+
 
 class GameIn(BaseModel):
     engine_name: str = Field(default="PeriChess", max_length=80)
@@ -19,12 +20,21 @@ class GameIn(BaseModel):
     pgn: str = Field(min_length=8, max_length=1_000_000)
     source: str = Field(default="uci", max_length=40)
 
+
 def settings():
     return (
         os.getenv("SUPABASE_URL", "").rstrip("/"),
         os.getenv("SUPABASE_SERVICE_ROLE_KEY", ""),
         os.getenv("INGEST_API_TOKEN", ""),
     )
+
+
+def require_ingest_token(authorization: str | None, expected_token: str):
+    supplied = authorization or ""
+    expected = f"Bearer {expected_token}"
+    if not expected_token or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Invalid bearer token.")
+
 
 def parse_game(payload: GameIn):
     try:
@@ -51,6 +61,7 @@ def parse_game(payload: GameIn):
             raise HTTPException(status_code=422, detail="Game is too long (maximum 512 plies).")
     return positions
 
+
 @app.get("/healthz")
 async def healthz():
     url, key, token = settings()
@@ -61,15 +72,13 @@ async def healthz():
         "ingest_auth_configured": bool(token),
     }
 
+
 @app.post("/v1/games", status_code=201)
 async def ingest_game(payload: GameIn, authorization: str | None = Header(default=None)):
     url, service_key, ingest_token = settings()
     if not url or not service_key or not ingest_token:
         raise HTTPException(status_code=503, detail="Learning storage is not configured yet.")
-    supplied = authorization or ""
-    expected = f"Bearer {ingest_token}"
-    if not hmac.compare_digest(supplied, expected):
-        raise HTTPException(status_code=401, detail="Invalid bearer token.")
+    require_ingest_token(authorization, ingest_token)
 
     positions = parse_game(payload)
     row = {
@@ -99,3 +108,37 @@ async def ingest_game(payload: GameIn, authorization: str | None = Header(defaul
     records = response.json()
     record_id = records[0].get("id") if records else None
     return {"saved": True, "game_id": record_id, "positions_saved": len(positions)}
+
+
+@app.get("/v1/training/dataset")
+async def get_training_dataset(
+    authorization: str | None = Header(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    """Return stored game outcomes and positions to the authenticated trainer."""
+    url, service_key, ingest_token = settings()
+    if not url or not service_key or not ingest_token:
+        raise HTTPException(status_code=503, detail="Learning storage is not configured yet.")
+    require_ingest_token(authorization, ingest_token)
+
+    headers = {
+        "apikey": service_key,
+        "Authorization": f"Bearer {service_key}",
+    }
+    params = {
+        "select": "id,result,positions,created_at",
+        "order": "created_at.asc",
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        response = await client.get(
+            f"{url}/rest/v1/engine_games",
+            params=params,
+            headers=headers,
+        )
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Supabase could not provide the training dataset.")
+    games = response.json()
+    return {"games": games, "limit": limit, "offset": offset, "returned": len(games)}
