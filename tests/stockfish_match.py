@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Run a reproducible, color-balanced PeriChess vs Stockfish 13 match."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+import chess
+import chess.engine
+import chess.pgn
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--perichess", required=True, type=Path)
+    parser.add_argument("--stockfish", required=True, type=Path)
+    parser.add_argument("--games", type=int, default=20)
+    parser.add_argument("--move-time", type=float, default=2.0)
+    parser.add_argument("--hash-mb", type=int, default=32)
+    parser.add_argument("--max-plies", type=int, default=300)
+    parser.add_argument("--pgn", type=Path, default=Path("artifacts/perichess-vs-stockfish13.pgn"))
+    parser.add_argument("--summary", type=Path, default=Path("artifacts/match-summary.json"))
+    args = parser.parse_args()
+    if args.games < 2 or args.games % 2:
+        parser.error("--games must be an even number of at least 2 so colors are balanced")
+    if args.move_time <= 0 or args.hash_mb < 1 or args.max_plies < 2:
+        parser.error("move-time, hash-mb and max-plies must be positive")
+
+    args.pgn.parent.mkdir(parents=True, exist_ok=True)
+    args.summary.parent.mkdir(parents=True, exist_ok=True)
+    perichess = chess.engine.SimpleEngine.popen_uci(str(args.perichess), timeout=15)
+    stockfish = chess.engine.SimpleEngine.popen_uci(str(args.stockfish), timeout=15)
+    results = {"1-0": 0, "0-1": 0, "1/2-1/2": 0}
+    pgn_games = []
+    try:
+        perichess.configure({"Hash": args.hash_mb})
+        stockfish.configure({"Hash": args.hash_mb})
+        for index in range(args.games):
+            board = chess.Board()
+            perichess_white = index % 2 == 0
+            game = chess.pgn.Game()
+            game.headers["Event"] = "PeriChess 1.0.0 vs Stockfish 13"
+            game.headers["Site"] = "GitHub Actions"
+            game.headers["Round"] = str(index + 1)
+            game.headers["White"] = "PeriChess 1.0.0" if perichess_white else "Stockfish 13"
+            game.headers["Black"] = "Stockfish 13" if perichess_white else "PeriChess 1.0.0"
+            game.headers["TimeControl"] = f"{args.move_time:g}s/move"
+            game.headers["Termination"] = "normal"
+            node = game
+            for _ in range(args.max_plies):
+                if board.is_game_over(claim_draw=True):
+                    break
+                engine = perichess if board.turn == chess.WHITE == perichess_white or board.turn == chess.BLACK == (not perichess_white) else stockfish
+                result = engine.play(board, chess.engine.Limit(time=args.move_time))
+                if result.move is None or result.move not in board.legal_moves:
+                    raise RuntimeError(f"Illegal or missing move from {engine.id}: {result.move}")
+                board.push(result.move)
+                node = node.add_variation(result.move)
+            outcome = board.outcome(claim_draw=True)
+            if outcome is None:
+                result_text = "1/2-1/2"
+                game.headers["Termination"] = "ply limit"
+            else:
+                result_text = outcome.result()
+                game.headers["Termination"] = outcome.termination.name
+            game.headers["Result"] = result_text
+            results[result_text] += 1
+            pgn_games.append(str(game))
+            print(f"Game {index + 1}/{args.games}: {game.headers['White']} - {game.headers['Black']} {result_text}")
+    finally:
+        perichess.quit()
+        stockfish.quit()
+
+    args.pgn.write_text("\n\n".join(pgn_games) + "\n", encoding="utf-8")
+    points = results["1-0"] + 0.5 * results["1/2-1/2"]
+    perichess_score = points if args.games % 2 == 0 else points
+    summary = {
+        "perichess_version": "1.0.0",
+        "opponent": "Stockfish 13",
+        "games": args.games,
+        "move_time_seconds": args.move_time,
+        "hash_mb_each": args.hash_mb,
+        "colors_balanced": True,
+        "results_by_white_black": results,
+        "perichess_score_points": perichess_score,
+        "perichess_score_percent": 100.0 * perichess_score / args.games,
+        "pgn": str(args.pgn),
+        "note": "Exploratory match only; this sample is not a statistically conclusive Elo estimate.",
+    }
+    args.summary.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
