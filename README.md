@@ -1,6 +1,6 @@
 # PeriChess Engine
 
-## PeriChess 4.0.0 — experimental strength branch
+## PeriChess 4.1.0 — experimental strength branch
 
 PeriChess is an independently developed C++20 UCI/OEX chess engine. This repository focuses on the engine, search, evaluation, regression tests and offline training tools; it does not include a chess GUI.
 
@@ -13,6 +13,14 @@ The engine already uses a minimax/negamax search tree with alpha-beta pruning. P
 The classical evaluator now blends middlegame and endgame scores using material phase. It includes material, piece centrality/activity, pawn advancement, passed-pawn bonuses, doubled and isolated pawn penalties, bishop-pair bonuses, rook open/semi-open file bonuses, seventh-rank rook activity and a basic king-shelter/king-centralization blend. An optional PCNNUE01 evaluator can still be loaded, but the currently trained outcome-labelled network remains experimental and is not enabled by default.
 
 These are meaningful improvements, not a claim of Stockfish-equivalent strength. The engine is still based on a 0x88 board representation and single-threaded search; a modern bitboard move generator, incremental NNUE accumulator, SIMD inference, parallel search and much stronger teacher-labelled training remain major future milestones.
+
+### Opponent intelligence and king safety
+
+PeriChess 4.1 adds a tactical opponent-forecast pass for root candidates. It checks the opponent's legal immediate replies for profitable captures, checking moves that become mate, and newly exposed undefended pieces (including discovered attacks and fork-like threats). The forecast prioritizes safer candidates and adds a first-iteration safety correction; deeper alpha-beta search remains responsible for validating the move.
+
+The classical evaluator also penalizes exposed kings using attacked escape squares, missing pawn shelter, open files facing enemy rooks/queens and nearby enemy heavy pieces. This is a tactical forecast of concrete board threats, not a claim that the engine can know an opponent's hidden long-term intentions.
+
+Regression checks: `python tests/opponent_threat_smoke.py build/perichess`.
 
 ## Build
 
@@ -56,7 +64,7 @@ Do not blindly add duplicates or treat every position as an equally good target.
 
 ## Android
 
-The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.0.0 uses versionCode 40.
+The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.1.0 uses versionCode 41.
 
 ## Benchmark status
 
