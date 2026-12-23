@@ -4,7 +4,7 @@ Independent chess engine written in C++20, with a Windows desktop application, n
 
 ## Windows application
 
-The Windows release includes a graphical chessboard, legal-move hints, last-move highlights, human-vs-engine play, difficulty levels 1–8, move list, undo and contextual move explanations for development, central control, captures, castling, check and hanging pieces. Coaching comments are heuristic descriptions, not deep engine evaluations.
+The Windows release includes a graphical chessboard with distinct piece styling, legal-move hints, last-move highlights, human-vs-engine play, difficulty levels 1–8, move list, undo and contextual move explanations for development, central control, captures, castling, check and hanging pieces. The header includes the PeriChess knight emblem. Coaching comments are heuristic descriptions, not deep engine evaluations. The **Versiones** window is an engine archive with descriptions and source/commit links for every preserved engine generation (v0.1.0, v0.2.0 and v0.3.0). App release numbers (0.4.x) are separate from engine version numbers.
 
 Download **PeriChess-Installer** from the [GitHub Actions build](https://github.com/alasdeperiquito-sketch/PeriChess/actions/workflows/build.yml). Run `PeriChess-Setup.exe` to install PeriChess in Program Files, create Start Menu and optional desktop shortcuts, and register a Windows uninstaller. The portable `PeriChess.exe` is also published separately.
 
