@@ -120,8 +120,9 @@ int predictedOpponentThreatPenalty(const Position& afterOurMove,int ourSide){
   for(int sq=0;sq<128;++sq){
    if(!valid(sq)||color(next.b[sq])!=ourSide||lower(next.b[sq])=='k')continue;
    if(!attacked(next,sq,-ourSide)||attacked(next,sq,ourSide))continue;
-   if(!attacked(afterOurMove,sq,-ourSide))
-    penalty=std::max(penalty,value(next.b[sq]));
+   // Penalize every loose piece after the opponent reply, not only newly attacked ones.
+   // This catches moves that leave a piece hanging even if it was already under pressure.
+   penalty=std::max(penalty,value(next.b[sq]));
   }
  }
  return std::min(penalty,MATE/2);
@@ -455,9 +456,10 @@ struct Searcher{
        score=-search(child,d-1,-beta,-rootAlpha,1);
      }
      if(stopped())break;
-     // At the first iteration, use the tactical forecast as a safety correction.
-     // Deeper iterations then verify the candidate through the full search tree.
-     if(d==1)score-=threatFor(m);
+     // Apply the opponent-reply safety forecast at every completed search depth.
+     // The old depth-1-only correction could be overwritten by deeper iterations.
+     // This remains a soft penalty: forcing sacrifices and mating attacks stay searchable.
+     score-=threatFor(m);
      ++searched;
      if(score>best){best=score;candidate=m;}
      if(score>rootAlpha)rootAlpha=score;
@@ -495,7 +497,7 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 4.2.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 4.3.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
