@@ -23,6 +23,11 @@ The evaluator (including when experimental NNUE is enabled) also applies a king-
 Regression checks: `python tests/opponent_threat_smoke.py build/perichess
 python tests/tactical_exposure_regression.py build/perichess`.
 
+
+## PeriChess 5.0 development
+
+The new `perichess-5.0-quadcore` branch starts the next-generation engine work. Its architecture and acceptance gates are documented in [docs/PERICHESS_5_0_ARCHITECTURE.md](docs/PERICHESS_5_0_ARCHITECTURE.md). The design targets four cooperating workers, a central coordinator, bitboards, magic-bitboard move generation, improved transposition-table behavior, stronger move ordering, Lazy SMP, incremental evaluation and deeper tactical defense. **These are planned milestones, not implemented features yet.** The 4.3 code remains the baseline until each stage passes correctness, race-safety, UCI/OEX and controlled-match tests.
+
 ## Build
 
 Requirements: CMake 3.20+ and a C++20 compiler.
