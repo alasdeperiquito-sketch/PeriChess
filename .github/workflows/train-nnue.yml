@@ -1,0 +1,52 @@
+name: Train PeriChess experimental NNUE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ architecture-2.0 ]
+    paths:
+      - "training/train_nnue.py"
+      - "training/requirements.txt"
+      - "training/NNUE.md"
+      - ".github/workflows/train-nnue.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-nnue-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r training/requirements.txt
+      - name: Train on all completed games
+        env:
+          PERICHESS_INGEST_TOKEN: ${{ secrets.PERICHESS_INGEST_TOKEN }}
+        run: |
+          python training/train_nnue.py \
+            --engine-version all \
+            --min-games 1000 \
+            --min-positions 50000 \
+            --epochs 12 \
+            --batch-size 256 \
+            --output training/models/perichess-v1-experimental.nnue
+      - name: Upload experimental NNUE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-NNUE-experimental
+          path: |
+            training/models/perichess-v1-experimental.nnue
+            training/models/perichess-v1-experimental.nnue.json
+          if-no-files-found: error
+          retention-days: 30
