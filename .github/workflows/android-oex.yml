@@ -2,9 +2,9 @@ name: PeriChess Android OEX
 
 on:
   push:
-    branches: [ architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.1-complete-roadmap, perichess-4.1-opponent-intelligence ]
+    branches: [ architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence ]
   pull_request:
-    branches: [ architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.1-complete-roadmap ]
+    branches: [ architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap ]
   workflow_dispatch:
 
 jobs:
