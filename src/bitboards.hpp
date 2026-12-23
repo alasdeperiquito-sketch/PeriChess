@@ -41,8 +41,14 @@ inline void buildSlider(bool bishop){
 }
 inline void init(){
  for(int sq=0;sq<64;++sq){int f=sq&7,r=sq>>3;
-  for(int d:{33,31,18,14,-14,-18,-31,-33}){int t=sq+d;if(t>=0&&t<64&&std::max(std::abs((t&7)-f),std::abs((t>>3)-r))==2&&std::abs((t&7)-f)*std::abs((t>>3)-r)==2)knight[sq]|=U64(1)<<t;}
-  for(int d:{1,-1,8,-8,7,9,-7,-9}){int t=sq+d;if(t>=0&&t<64&&std::max(std::abs((t&7)-f),std::abs((t>>3)-r))==1)king[sq]|=U64(1)<<t;}
+  for(int df=-2;df<=2;++df)for(int dr=-2;dr<=2;++dr){
+   if(std::abs(df)*std::abs(dr)!=2)continue;
+   int nf=f+df,nr=r+dr;if(nf>=0&&nf<8&&nr>=0&&nr<8)knight[sq]|=U64(1)<<(nr*8+nf);
+  }
+  for(int df=-1;df<=1;++df)for(int dr=-1;dr<=1;++dr){
+   if(df==0&&dr==0)continue;
+   int nf=f+df,nr=r+dr;if(nf>=0&&nf<8&&nr>=0&&nr<8)king[sq]|=U64(1)<<(nr*8+nf);
+  }
  }
  buildSlider(false);buildSlider(true);
 }
