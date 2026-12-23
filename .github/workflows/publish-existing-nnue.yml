@@ -1,0 +1,64 @@
+name: Publish existing PeriChess NNUE candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "GitHub Actions run containing the candidate artifact"
+        required: true
+        type: string
+        default: "51396173205"
+      model_version:
+        description: "Label for this experimental model"
+        required: true
+        type: string
+        default: "experimental-2026-12-23"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download reviewed candidate artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: PeriChess-NNUE-experimental
+          path: candidate
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+
+      - name: Validate candidate file
+        shell: bash
+        run: |
+          test -s candidate/perichess-v1-experimental.nnue
+          test "$(stat -c%s candidate/perichess-v1-experimental.nnue)" = "205084"
+          python - <<'PY'
+          import math, struct
+          from pathlib import Path
+          data = Path("candidate/perichess-v1-experimental.nnue").read_bytes()
+          magic, version, features, accumulator, hidden = struct.unpack("<8sIIII", data[:24])
+          if (magic, version, features, accumulator, hidden) != (b"PCNNUE01", 1, 768, 64, 32):
+              raise SystemExit("Unexpected NNUE header")
+          weights = struct.unpack("<51265f", data[24:])
+          if not all(math.isfinite(x) for x in weights):
+              raise SystemExit("NNUE contains non-finite weights")
+          print("Candidate format and weights validated.")
+          PY
+
+      - name: Publish as experimental NNUE
+        env:
+          PERICHESS_INGEST_TOKEN: ${{ secrets.PERICHESS_INGEST_TOKEN }}
+          MODEL_VERSION: ${{ inputs.model_version }}
+        shell: bash
+        run: |
+          test -n "$PERICHESS_INGEST_TOKEN"
+          curl --fail-with-body --silent --show-error \
+            -X POST "https://perichess-learning-api.onrender.com/v1/nnue/publish" \
+            -H "Authorization: Bearer $PERICHESS_INGEST_TOKEN" \
+            -H "Content-Type: application/octet-stream" \
+            -H "X-Model-Version: $MODEL_VERSION" \
+            --data-binary @candidate/perichess-v1-experimental.nnue
