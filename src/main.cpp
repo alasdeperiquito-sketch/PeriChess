@@ -78,8 +78,8 @@ std::vector<uint64_t> gameHistory;
 struct NNUE{
  bool loaded=false;std::array<float,768*64> emb{};std::array<float,32*64> hw{};std::array<float,32> hb{};std::array<float,32> ow{};float ob=0;
  bool load(const std::string&path){loaded=false;std::ifstream f(path,std::ios::binary);if(!f)return false;char magic[8];uint32_t h[4]{};f.read(magic,8);f.read((char*)h,16);if(!f||std::memcmp(magic,"PCNNUE01",8)||h[0]!=1||h[1]!=768||h[2]!=64||h[3]!=32)return false;
- f.read((char*)emb.data(),sizeof(emb));f.read((char*)hw.data(),sizeof(hw));f.read((char*)hb.data(),sizeof(hb));f.read((char*)ow.data(),sizeof(ow));f.read((char*)&ob,sizeof(ob));if(!f)return false;char extra;if(f.read(&extra,1))return false;loaded=true;return true;}
- int eval(const Position&p)const{float a[64]{};for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){int pi=pieceIndex(p.b[s]);int rel=(p.side==1?pi:(pi<6?pi+6:pi-6));int sq=p.side==1?s:((7-rankOf(s))*8+fileOf(s));const float*r=&emb[rel*64+sq];for(int j=0;j<64;++j)a[j]+=r[j];}
+ f.read((char*)emb.data(),sizeof(emb));f.read((char*)hw.data(),sizeof(hw));f.read((char*)hb.data(),sizeof(hb));f.read((char*)ow.data(),sizeof(ow));f.read((char*)&ob,sizeof(ob));if(!f)return false;char extra;if(f.read(&extra,1))return false;auto finite=[](const auto& values){return std::all_of(values.begin(),values.end(),[](float x){return std::isfinite(x);});};if(!finite(emb)||!finite(hw)||!finite(hb)||!finite(ow)||!std::isfinite(ob))return false;loaded=true;return true;}
+ int eval(const Position&p)const{float a[64]{};for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){int pi=pieceIndex(p.b[s]);int rel=(p.side==1?pi:(pi<6?pi+6:pi-6));int sq=p.side==1?(rankOf(s)*8+fileOf(s)):((7-rankOf(s))*8+fileOf(s));const float*r=&emb[rel*64+sq];for(int j=0;j<64;++j)a[j]+=r[j];}
  float h[32];for(int i=0;i<32;++i){float z=hb[i];for(int j=0;j<64;++j)z+=hw[i*64+j]*a[j];h[i]=std::max(0.0f,z);}float out=ob;for(int i=0;i<32;++i)out+=ow[i]*h[i];return (int)std::lround(std::tanh(out)*1000.0f);}
 };
 NNUE network;bool useNNUE=false;
@@ -111,6 +111,7 @@ void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 }
 int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--perft"){Position p;if(!loadFen(p,START_FEN))return 2;std::function<uint64_t(const Position&,int)>perft=[&](const Position&x,int d)->uint64_t{if(!d)return 1;uint64_t n=0;for(auto&m:legal(x))n+=perft(play(x,m),d-1);return n;};std::cout<<perft(p,std::max(0,std::atoi(argv[2])))<<'\n';return 0;}
+ if(argc==4&&std::string(argv[1])=="--nnue-eval"){Position p;if(!loadFen(p,argv[3]))return 2;if(!network.load(argv[2]))return 3;std::cout<<network.eval(p)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
  if(cmd=="uci"){std::cout<<"id name PeriChess 1.0.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\nuciok"<<std::endl;}
