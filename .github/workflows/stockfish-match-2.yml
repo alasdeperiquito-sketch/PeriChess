@@ -1,15 +1,16 @@
-name: PeriChess 3.1 vs Stockfish 13
+name: PeriChess development vs Stockfish 13
 
 on:
   push:
-    branches: [ perichess-3.1-material-awareness ]
+    branches: [ perichess-4.0-complete-roadmap ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
+      - "training/analyze_match_blunders.py"
       - ".github/workflows/stockfish-match-2.yml"
 
   pull_request:
-    branches: [ perichess-3.1-material-awareness ]
+    branches: [ perichess-3.1-material-awareness, perichess-4.0-complete-roadmap ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
@@ -19,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: perichess-3-stockfish13-match
+  group: perichess-4-stockfish13-match
   cancel-in-progress: false
 
 jobs:
@@ -29,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: perichess-3.1-material-awareness
+          ref: perichess-4.0-complete-roadmap
           path: perichess
       - uses: actions/checkout@v4
         with:
@@ -44,7 +45,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential
           python -m pip install "python-chess==1.999"
-      - name: Build PeriChess 3.1.0
+      - name: Build PeriChess development
         run: |
           cmake -S perichess -B perichess/build -DCMAKE_BUILD_TYPE=Release
           cmake --build perichess/build --parallel 2
@@ -61,14 +62,14 @@ jobs:
             --move-time 2 \
             --hash-mb 32 \
             --max-plies 300 \
-            --pgn perichess/artifacts/perichess-3.1-material-awareness-vs-stockfish13.pgn \
-            --summary perichess/artifacts/match-summary-3.1.json
+            --pgn perichess/artifacts/perichess-4.0-vs-stockfish13.pgn \
+            --summary perichess/artifacts/match-summary-4.0.json
       - name: Upload match PGNs and results
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-3.1-vs-Stockfish13-2s-40games
+          name: PeriChess-4.0-vs-Stockfish13-2s-40games
           path: |
-            perichess/artifacts/perichess-3.1-material-awareness-vs-stockfish13.pgn
-            perichess/artifacts/match-summary-3.1.json
+            perichess/artifacts/perichess-4.0-vs-stockfish13.pgn
+            perichess/artifacts/match-summary-4.0.json
           if-no-files-found: error
           retention-days: 30

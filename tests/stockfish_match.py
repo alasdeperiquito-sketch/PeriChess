@@ -60,7 +60,7 @@ def main() -> int:
                     raise RuntimeError(f"Invalid test opening move {uci}")
                 board.push(move)
             game = chess.pgn.Game()
-            game.headers["Event"] = "PeriChess 3.0.0 vs Stockfish 13"
+            game.headers["Event"] = "PeriChess 4.0.0 vs Stockfish 13"
             game.headers["Site"] = "GitHub Actions"
             game.headers["Round"] = str(index + 1)
             game.headers["OpeningSeed"] = " ".join(opening)
@@ -101,7 +101,7 @@ def main() -> int:
 
     args.pgn.write_text("\n\n".join(pgn_games) + "\n", encoding="utf-8")
     summary = {
-        "perichess_version": "3.0.0",
+        "perichess_version": "4.0.0",
         "opponent": "Stockfish 13",
         "games": args.games,
         "move_time_seconds": args.move_time,
