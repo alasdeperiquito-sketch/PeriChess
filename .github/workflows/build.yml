@@ -49,7 +49,7 @@ jobs:
         run: choco install innosetup --yes --no-progress
       - name: Build Windows installer
         if: runner.os == 'Windows'
-        run: '& "$env:ProgramFiles(x86)\\Inno Setup 6\\ISCC.exe" /DMyAppVersion=$env:PERICHESS_VERSION installer/perichess.iss'
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DMyAppVersion=$env:PERICHESS_VERSION installer/perichess.iss'
         shell: pwsh
       - name: Upload Windows installer
         if: runner.os == 'Windows'
