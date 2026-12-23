@@ -170,11 +170,13 @@ int kingSafetyPenalty(const Position&p,int side){
  for(int df=-1;df<=1;++df){
   const int f=kf+df,r=kr+side;
   if(f>=0&&f<8&&r>=0&&r<8&&p.b[r*16+f]==(side==1?'P':'p'))++shelter;
+  const int file=kf+df;
+  if(file<0||file>7)continue;
   bool ownPawnOnFile=false;
-  for(int rank=0;rank<8;++rank)if(p.b[rank*16+(kf+df)]==(side==1?'P':'p'))ownPawnOnFile=true;
+  for(int rank=0;rank<8;++rank)if(p.b[rank*16+file]==(side==1?'P':'p'))ownPawnOnFile=true;
   if(!ownPawnOnFile){
    for(int rank=0;rank<8;++rank){
-    const int sq=rank*16+(kf+df);const char enemy=p.b[sq];
+    const int sq=rank*16+file;const char enemy=p.b[sq];
     if(color(enemy)!=-side||(lower(enemy)!='r'&&lower(enemy)!='q'))continue;
     const int step=rank>kr?16:-16;bool clear=true;
     for(int q=k+step;q!=sq;q+=step)if(p.b[q]){clear=false;break;}
