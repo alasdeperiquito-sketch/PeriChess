@@ -29,6 +29,8 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build engine
         run: cmake --build build --config Release --parallel
+      - name: Verify move generation (perft)
+        run: python tests/perft_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Package standalone UCI engine
         if: runner.os == 'Windows'
         run: |
