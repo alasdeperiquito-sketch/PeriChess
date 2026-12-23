@@ -1,0 +1,144 @@
+name: PeriChess NPS thinking benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      movetime_ms:
+        description: "Tiempo de búsqueda por posición (ms)"
+        required: true
+        default: "5000"
+        type: choice
+        options:
+          - "2000"
+          - "5000"
+          - "10000"
+          - "15000"
+  push:
+    branches:
+      - perichess-4.1-opponent-intelligence
+    paths:
+      - "src/main.cpp"
+      - ".github/workflows/perichess-nps-benchmark.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-nps-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout PeriChess
+        uses: actions/checkout@v4
+
+      - name: Build optimized PeriChess
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          test -x build/perichess
+
+      - name: Run game-like UCI thinking tests and calculate NPS
+        env:
+          MOVETIME_MS: ${{ inputs.movetime_ms || '5000' }}
+        run: |
+          mkdir -p artifacts
+          python - <<'PY'
+          import json, os, re, subprocess, time, statistics, csv
+          from pathlib import Path
+
+          engine = str(Path("build/perichess").resolve())
+          movetime = int(os.environ.get("MOVETIME_MS", "5000"))
+          positions = [
+              ("opening_start", "startpos"),
+              ("open_center", "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7"),
+              ("tactical_middlegame", "r2q1rk1/ppp2ppp/2npbn2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 8"),
+              ("queen_attack", "r1bq1rk1/ppp2ppp/2n2n2/2bpp3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7"),
+              ("rook_endgame", "8/5pk1/6p1/3p4/3P4/5P2/5KPP/8 w - - 0 35"),
+              ("pawn_endgame", "8/8/4k3/3p4/3P4/4K3/8/8 w - - 0 1"),
+              ("complex_center", "r2q1rk1/pp1n1ppp/2pbpn2/3p4/2PP4/2N1PN2/PP1B1PPP/R2Q1RK1 w - - 0 9"),
+              ("queenless_middlegame", "r2r2k1/pp2qppp/2n1bn2/2pp4/3P4/2P1PN2/PP1N1PPP/R2QR1K1 w - - 0 14"),
+          ]
+
+          rows = []
+          for name, fen in positions:
+              p = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, bufsize=1)
+              def send(s):
+                  p.stdin.write(s + "\\n")
+                  p.stdin.flush()
+
+              send("uci")
+              while True:
+                  line = p.stdout.readline()
+                  if not line:
+                      raise RuntimeError("Engine terminó durante UCI handshake")
+                  if "uciok" in line:
+                      break
+              send("setoption name Hash value 128")
+              send("isready")
+              while "readyok" not in p.stdout.readline():
+                  pass
+              if fen == "startpos":
+                  send("position startpos")
+              else:
+                  send("position fen " + fen)
+              send("go movetime " + str(movetime))
+
+              last = None
+              bestmove = None
+              while True:
+                  line = p.stdout.readline()
+                  if not line:
+                      break
+                  if line.startswith("info ") and " nodes " in line and " time " in line:
+                      m = re.search(r"depth (\\d+).*?nodes (\\d+).*?time (\\d+)", line)
+                      if m:
+                          depth, nodes, elapsed = map(int, m.groups())
+                          last = (depth, nodes, elapsed)
+                  if line.startswith("bestmove "):
+                      bestmove = line.strip().split()[1]
+                      break
+              send("quit")
+              p.wait(timeout=5)
+
+              if not last or last[1] <= 0:
+                  raise RuntimeError(f"No se recibieron estadísticas UCI válidas para {name}; bestmove={bestmove}")
+              depth, nodes, elapsed = last
+              nps = round(nodes * 1000 / max(elapsed, 1))
+              rows.append({"position": name, "depth": depth, "nodes": nodes,
+                           "time_ms": elapsed, "nps": nps, "bestmove": bestmove})
+              print(f"{name}: depth={depth} nodes={nodes} time={elapsed}ms NPS={nps} bestmove={bestmove}")
+
+          nps_values = [r["nps"] for r in rows]
+          summary = {
+              "engine": "PeriChess 4.1.0",
+              "runner": "GitHub-hosted ubuntu-latest (x86_64; hardware varies)",
+              "hash_mb": 128,
+              "threads": 1,
+              "movetime_ms_per_position": movetime,
+              "positions": rows,
+              "mean_nps": round(statistics.mean(nps_values)),
+              "median_nps": round(statistics.median(nps_values)),
+              "min_nps": min(nps_values),
+              "max_nps": max(nps_values),
+              "note": "NPS is search nodes per second on this GitHub runner, not the user's Android device."
+          }
+          Path("artifacts/nps-summary.json").write_text(json.dumps(summary, indent=2))
+          with open("artifacts/nps-results.csv", "w", newline="") as f:
+              w = csv.DictWriter(f, fieldnames=rows[0].keys())
+              w.writeheader()
+              w.writerows(rows)
+          print("SUMMARY: mean NPS =", summary["mean_nps"], "median NPS =", summary["median_nps"])
+          PY
+
+      - name: Upload benchmark results
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-4.1-NPS-benchmark
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
