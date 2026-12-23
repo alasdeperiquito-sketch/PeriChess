@@ -1,8 +1,8 @@
-name: PeriChess 4.3.0 vs Stockfish 13 — 100 game validation
+name: PeriChess 5.0.0 vs Stockfish 13 — 100 game validation
 
 on:
   push:
-    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-tactical-strength ]
+    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-tactical-strength, perichess-5.0-quadcore ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
@@ -10,7 +10,7 @@ on:
       - ".github/workflows/stockfish-match-2.yml"
 
   pull_request:
-    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-tactical-strength ]
+    branches: [ perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-tactical-strength, perichess-5.0-quadcore ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: perichess-4.3-stockfish13-match
+  group: perichess-5.0-stockfish13-match
   cancel-in-progress: false
 
 jobs:
@@ -53,7 +53,7 @@ jobs:
         run: |
           make -C stockfish13/src -j2 build ARCH=x86-64
           test -x stockfish13/src/stockfish
-      - name: Run 100 color-balanced games at 2 seconds per move
+      - name: Run 100 color-balanced games at 2 seconds per move (4 threads each)
         run: |
           python perichess/tests/stockfish_match.py \
             --perichess perichess/build/perichess \
@@ -61,23 +61,24 @@ jobs:
             --games 100 \
             --move-time 2 \
             --hash-mb 32 \
+            --threads 4 \
             --max-plies 300 \
-            --pgn perichess/artifacts/perichess-4.3-vs-stockfish13.pgn \
-            --summary perichess/artifacts/match-summary-4.3.json
-      - name: Analyze PeriChess mistakes with Stockfish teacher
+            --pgn perichess/artifacts/perichess-5.0-vs-stockfish13.pgn \
+            --summary perichess/artifacts/match-summary-5.0.json
+      - name: Analyze PeriChess 5.0 mistakes with Stockfish 13 teacher
         run: |
           python perichess/training/analyze_match_blunders.py \
-            --pgn perichess/artifacts/perichess-4.3-vs-stockfish13.pgn \
+            --pgn perichess/artifacts/perichess-5.0-vs-stockfish13.pgn \
             --engine stockfish13/src/stockfish \
-            --output perichess/artifacts/blunder-analysis-4.3.json \
+            --output perichess/artifacts/blunder-analysis-5.0.json \
             --depth 10 --max-moves 1200 --hash-mb 128
       - name: Upload match PGNs, results and blunder analysis
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-4.3-vs-Stockfish13-2s-100games
+          name: PeriChess-5.0-vs-Stockfish13-2s-100games
           path: |
             perichess/artifacts/perichess-4.3-vs-stockfish13.pgn
-            perichess/artifacts/match-summary-4.3.json
+            perichess/artifacts/match-summary-5.0.json
             perichess/artifacts/blunder-analysis-4.3.json
           if-no-files-found: error
           retention-days: 30
