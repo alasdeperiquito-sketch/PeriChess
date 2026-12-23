@@ -1,9 +1,9 @@
 name: Build PeriChess Engine
 on:
   push:
-    branches: [ main, architecture-2.0 ]
+    branches: [ main, architecture-2.0, perichess-2.0 ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, architecture-2.0 ]
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  PERICHESS_VERSION: 1.0.0
+  PERICHESS_VERSION: 2.0.0
 
 jobs:
   build:
@@ -63,7 +63,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish engine release
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        if: runner.os == 'Windows' && github.ref == 'refs/heads/architecture-2.0'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.PERICHESS_VERSION }}
