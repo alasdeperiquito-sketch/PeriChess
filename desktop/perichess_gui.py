@@ -168,7 +168,6 @@ class PeriChessApp:
                     self.draw()
                 elif kind=="error":
                     self.busy=False
-                    if not self.engine: self.canvas.delete("all")
                 elif kind=="ready":
                     if not self.board.turn and not self.board.is_game_over(): self.engine_move()
         except queue.Empty: pass
