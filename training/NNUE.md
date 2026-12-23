@@ -15,13 +15,26 @@ Unfinished games (result `*`) are excluded. The default minimum is 10 completed 
 and 500 labelled positions. These are only minimums for an experiment, not evidence that
 the network is strong or ready for competitive play.
 
+## Upload completed games from Chessis
+
+The UCI engine does not receive the final game result from the GUI. Export a completed game as one PGN file, then run this from the repository root:
+
+```powershell
+py -m pip install -r training/upload_requirements.txt
+py training/upload_game.py .\\partida.pgn --opponent Chessis
+```
+
+The uploader prompts for Render's `INGEST_API_TOKEN` and posts the game to `/v1/games`. The API validates the PGN, extracts each position and stores the game and positions in Supabase. It never exposes the Supabase service-role key. A 401 means the entered token does not exactly match the Render environment variable.
+
+The trainer reads the authenticated dataset endpoint. Its default filter is now `0.4.0`; pass `--engine-version all` to include all recorded versions.
+
 ## Install and run (Windows PowerShell)
 
 From the repository root:
 
 ```powershell
 py -m pip install -r training/requirements.txt
-py training/train_nnue.py --engine-version 0.3.0
+py training/train_nnue.py --engine-version 0.4.0
 ```
 
 The script asks for the same `INGEST_API_TOKEN` used by the Learning API. It is sent
