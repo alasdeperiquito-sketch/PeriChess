@@ -9,7 +9,7 @@ on:
       - ".github/workflows/stockfish-match-2.yml"
 
   pull_request:
-    branches: [ perichess-3.0-strength-strength ]
+    branches: [ perichess-3.0-strength ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: perichess-2-stockfish13-match
+  group: perichess-3-stockfish13-match
   cancel-in-progress: false
 
 jobs:
@@ -66,7 +66,7 @@ jobs:
       - name: Upload match PGNs and results
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-3.0-vs-Stockfish13-2s-20games
+          name: PeriChess-3.0-vs-Stockfish13-2s-40games
           path: |
             perichess/artifacts/perichess-3.0-strength-vs-stockfish13.pgn
             perichess/artifacts/match-summary-3.0.json
