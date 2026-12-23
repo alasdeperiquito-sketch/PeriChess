@@ -1,115 +1,59 @@
-name: Build PeriChess
+name: PeriChess Engine CI
+
 on:
   push:
-    branches: [ main, architecture-2.0 ]
+    branches: [main, architecture-2.0, lichess-engine]
   pull_request:
-    branches: [ main ]
+    branches: [main, architecture-2.0]
   workflow_dispatch:
 
 concurrency:
-  group: perichess-build-${{ github.workflow }}-${{ github.ref }}
+  group: perichess-engine-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
-
-env:
-  PERICHESS_VERSION: 0.4.${{ github.run_number }}
+  contents: read
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            binary: build/perichess
+            artifact: PeriChess-UCI-Linux
+          - os: windows-latest
+            binary: build/Release/perichess.exe
+            artifact: PeriChess-UCI-Windows
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python for trainer syntax check
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Validate NNUE trainer syntax
         run: python -m py_compile training/train_nnue.py
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-      - name: Build engine
+      - name: Build UCI engine
         run: cmake --build build --config Release --parallel
-      - name: Verify move generation (perft)
-        run: python tests/perft_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+      - name: Verify initial-position perft
+        run: python tests/perft_smoke.py "${{ matrix.binary }}"
+      - name: Verify UCI handshake and legal bestmove
+        run: |
+          python -c "import subprocess,sys; p=subprocess.run([sys.argv[1]],input='uci\nisready\nposition startpos\ngo depth 2\nquit\n',text=True,capture_output=True,timeout=30); out=p.stdout; assert 'uciok' in out, out; assert 'readyok' in out, out; lines=[x for x in out.splitlines() if x.startswith('bestmove ')]; assert lines and lines[-1].split()[1] not in ('0000','(none)'), out; print(out)" "${{ matrix.binary }}"
+        shell: bash
       - name: Package standalone UCI engine
-        if: runner.os == 'Windows'
         run: |
-          New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
-          Copy-Item build/Release/perichess.exe dist/PeriChess-Engine/PeriChess.exe
-          @"
-          PeriChess Engine
-          UCI chess engine. Select PeriChess.exe as the engine executable in your chess GUI.
-          "@ | Set-Content dist/PeriChess-Engine/README.txt
-          Compress-Archive -Path dist/PeriChess-Engine/* -DestinationPath dist/PeriChess-Engine.zip -Force
-        shell: pwsh
-      - name: Set up Python
-        if: runner.os == 'Windows'
-        uses: actions/setup-python@v5
+          mkdir -p dist/PeriChess
+          cp "${{ matrix.binary }}" dist/PeriChess/
+          printf '%s\n' 'PeriChess is a standalone UCI chess engine.' 'Use the executable directly with a compatible chess GUI.' > dist/PeriChess/README.txt
+          cd dist && zip -r "${{ matrix.artifact }}.zip" PeriChess
+        shell: bash
+      - uses: actions/upload-artifact@v4
         with:
-          python-version: '3.12'
-      - name: Validate desktop Python syntax
-        if: runner.os == 'Windows'
-        run: python -m py_compile desktop/perichess_gui.py
-      - name: Install desktop dependencies
-        if: runner.os == 'Windows'
-        run: python -m pip install --upgrade pip python-chess pyinstaller
-      - name: Set application version
-        if: runner.os == 'Windows'
-        run: |
-          Set-Content -Path desktop/version.txt -Value "$env:PERICHESS_VERSION"
-          Set-Content -Path desktop/version_info.py -Value "APP_VERSION = `"$env:PERICHESS_VERSION`""
-        shell: pwsh
-      - name: Package Windows desktop app
-        if: runner.os == 'Windows'
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name PeriChess --add-data "desktop/version.txt;." --add-binary "build/Release/perichess.exe;." desktop/perichess_gui.py
-      - name: Package portable Windows folder
-        if: runner.os == 'Windows'
-        run: Compress-Archive -Path dist/PeriChess -DestinationPath dist/PeriChess-Portable.zip -Force
-        shell: pwsh
-      - name: Install Inno Setup
-        if: runner.os == 'Windows'
-        run: choco install innosetup --yes --no-progress
-      - name: Build Windows installer
-        if: runner.os == 'Windows'
-        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DMyAppVersion=$env:PERICHESS_VERSION installer/perichess.iss'
-        shell: pwsh
-      - name: Upload standalone UCI engine
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: PeriChess-Engine
-          path: dist/PeriChess-Engine.zip
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}.zip
           if-no-files-found: error
           retention-days: 30
-      - name: Upload Windows installer
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: PeriChess-Installer
-          path: installer-output/PeriChess-Setup.exe
-          if-no-files-found: error
-          retention-days: 30
-      - name: Upload portable Windows app
-        if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: PeriChess-Portable
-          path: dist/PeriChess-Portable.zip
-          if-no-files-found: error
-          retention-days: 30
-      - name: Publish update release
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.PERICHESS_VERSION }}
-          name: PeriChess ${{ env.PERICHESS_VERSION }}
-          generate_release_notes: true
-          files: |
-            installer-output/PeriChess-Setup.exe
-            dist/PeriChess-Engine.zip
