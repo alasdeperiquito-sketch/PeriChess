@@ -1,9 +1,9 @@
 name: Build PeriChess Engine
 on:
   push:
-    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.2-tactical-strength ]
+    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
   pull_request:
-    branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.2-tactical-strength ]
+    branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  PERICHESS_VERSION: 4.2.0
+  PERICHESS_VERSION: 4.3.0
 
 jobs:
   build:
@@ -47,7 +47,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-4.2-NPS-benchmark
+          name: PeriChess-4.3-NPS-benchmark
           path: artifacts/nps/
           if-no-files-found: error
           retention-days: 30
@@ -57,6 +57,8 @@ jobs:
         run: python tests/tactical_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify opponent threat prediction and king safety
         run: python tests/opponent_threat_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+      - name: Verify tactical exposure regressions from 4.2 losses
+        run: python tests/tactical_exposure_regression.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify optional opening book
         run: python tests/book_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify NNUE loader and both perspectives
