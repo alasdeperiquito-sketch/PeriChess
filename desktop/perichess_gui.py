@@ -1,4 +1,4 @@
-import os, queue, subprocess, sys, threading, json, urllib.request, tempfile
+import os, queue, subprocess, sys, threading, json, urllib.request, tempfile, webbrowser
 import tkinter as tk
 from tkinter import messagebox, ttk
 import chess
@@ -73,10 +73,10 @@ class PeriChessApp:
   s.configure("TButton",background=PANEL2,foreground=TEXT,borderwidth=0,padding=(12,8),font=("Segoe UI",9,"bold")); s.map("TButton",background=[("active","#343d50")])
  def label(self,parent,text,size=10,color=TEXT,bold=False,bg=PANEL,**kw): return tk.Label(parent,text=text,bg=bg,fg=color,font=("Segoe UI",size,"bold" if bold else "normal"),**kw)
  def _ui(self):
-  h=tk.Frame(self.root,bg=BG); h.pack(fill="x",padx=26,pady=(20,15)); self.label(h,"♞  PERICHESS",22,TEXT,True,BG).pack(side="left"); self.label(h,"ANÁLISIS · PARTIDAS",9,ACCENT,True,BG).pack(side="left",padx=18,pady=(9,0))
+  h=tk.Frame(self.root,bg=BG); h.pack(fill="x",padx=26,pady=(20,15)); logo=tk.Canvas(h,width=46,height=46,bg=BG,highlightthickness=0); logo.pack(side="left",padx=(0,10)); logo.create_oval(2,2,44,44,fill="#27233e",outline=ACCENT,width=2); logo.create_text(23,23,text="♞",font=("Segoe UI Symbol",27,"bold"),fill="#f3f0ff"); self.label(h,"PERICHESS",22,TEXT,True,BG).pack(side="left"); self.label(h,"ANÁLISIS · PARTIDAS",9,ACCENT,True,BG).pack(side="left",padx=18,pady=(9,0))
   self.badge=self.label(h,"● CONECTANDO MOTOR",9,"#e9c85b",True,BG); self.badge.pack(side="right",pady=(9,0))
   bar=tk.Frame(self.root,bg=PANEL,padx=14,pady=11); bar.pack(fill="x",padx=26,pady=(0,16)); self.label(bar,"RIVAL",8,MUTED,True).pack(side="left",padx=(3,8)); self.label(bar,"PeriChess 0.3.0",10,TEXT,True).pack(side="left",padx=(0,20)); self.label(bar,"DIFICULTAD",8,MUTED,True).pack(side="left",padx=(0,8))
-  ttk.Combobox(bar,textvariable=self.depth,width=5,values=(1,2,3,4,5,6,7,8),state="readonly").pack(side="left"); ttk.Button(bar,text="＋  Nueva partida",command=self.new_game).pack(side="right",padx=(8,0)); ttk.Button(bar,text="↶  Deshacer",command=self.undo).pack(side="right")
+  ttk.Combobox(bar,textvariable=self.depth,width=5,values=(1,2,3,4,5,6,7,8),state="readonly").pack(side="left"); ttk.Button(bar,text="＋  Nueva partida",command=self.new_game).pack(side="right",padx=(8,0)); ttk.Button(bar,text="↶  Deshacer",command=self.undo).pack(side="right"); ttk.Button(bar,text="▤  Versiones",command=self.show_engine_history).pack(side="right",padx=(0,8))
   body=tk.Frame(self.root,bg=BG); body.pack(fill="both",expand=True,padx=26,pady=(0,18)); left=tk.Frame(body,bg=BG); left.pack(side="left",fill="both",expand=True)
   boardbox=tk.Frame(left,bg="#30394a",padx=5,pady=5); boardbox.pack(anchor="center")
   for row in range(8):
@@ -88,6 +88,30 @@ class PeriChessApp:
   self.comment_title=self.label(side,"¡Vamos a jugar!",17,TEXT,True); self.comment_title.pack(anchor="w",pady=(8,4))
   self.comment=tk.Label(side,text="Haz tu primera jugada. PeriChess comentará ideas de desarrollo, centro, seguridad y tácticas sencillas.",bg=PANEL,fg=MUTED,font=("Segoe UI",10),wraplength=285,justify="left",anchor="nw"); self.comment.pack(fill="x",anchor="w",pady=(0,18)); tk.Frame(side,bg="#343b4b",height=1).pack(fill="x",pady=(0,15)); self.label(side,"MOVIMIENTOS",9,ACCENT,True).pack(anchor="w")
   self.moves=tk.Listbox(side,bg="#121722",fg=TEXT,selectbackground="#514b83",relief="flat",highlightthickness=0,font=("Cascadia Mono",10),height=12,activestyle="none"); self.moves.pack(fill="both",expand=True,pady=(9,14)); self.status=self.label(side,"Esperando tu primera jugada",9,MUTED); self.status.pack(anchor="w"); self.refresh()
+ def show_engine_history(self):
+  win=tk.Toplevel(self.root); win.title("Archivo histórico · PeriChess"); win.geometry("760x650"); win.minsize(650,520); win.configure(bg=BG); win.transient(self.root)
+  head=tk.Frame(win,bg=BG); head.pack(fill="x",padx=24,pady=(22,8))
+  self.label(head,"ARCHIVO DE MOTORES",19,TEXT,True,BG).pack(anchor="w")
+  self.label(head,"La evolución del motor PeriChess · snapshots históricos inmutables",9,MUTED,False,BG).pack(anchor="w",pady=(5,0))
+  entries=[
+   ("0.3.0","ACTUAL · MOTOR JUGABLE","Búsqueda con iterative deepening, quiescence search y ordenación de movimientos. Mejora la estabilidad de la búsqueda y analiza capturas antes de elegir una jugada.","engines/v0.3.0/main.cpp","dc7bf7d23b9604eb56175b94766ae5d7e2f4b1c9"),
+   ("0.2.0","PRIMERA VERSIÓN JUGABLE","Generación de movimientos legales, soporte FEN y búsqueda alpha-beta básica. Primera generación capaz de disputar partidas legales.","engines/v0.2.0/main.cpp","8dc68684e724f2ee7598c63868972f768fc969c5"),
+   ("0.1.0","PROTOTIPO UCI · EXPERIMENTAL","Primer prototipo del protocolo UCI. Se conserva por valor histórico, pero todavía no implementaba la generación legal de movimientos y no sirve como rival jugable.","engines/v0.1.0/main.cpp","412614bd7d063e9bb08ea47054eed8d16fa6e7ae")
+  ]
+  area=tk.Frame(win,bg=BG); area.pack(fill="both",expand=True,padx=24,pady=10)
+  for version,status,desc,path,commit in entries:
+   card=tk.Frame(area,bg=PANEL,padx=17,pady=14); card.pack(fill="x",pady=7)
+   top=tk.Frame(card,bg=PANEL); top.pack(fill="x")
+   self.label(top,"PeriChess "+version,15,TEXT,True,PANEL).pack(side="left")
+   self.label(top,status,8,ACCENT if version=="0.3.0" else MUTED,True,PANEL).pack(side="right")
+   self.label(card,desc,9,MUTED,False,PANEL,wraplength=660,justify="left").pack(anchor="w",pady=(8,10))
+   links=tk.Frame(card,bg=PANEL); links.pack(fill="x")
+   source="https://github.com/alasdeperiquito-sketch/PeriChess/blob/main/"+path
+   commit_url="https://github.com/alasdeperiquito-sketch/PeriChess/commit/"+commit
+   tk.Button(links,text="Ver código fuente ↗",command=lambda u=source:webbrowser.open(u),bg=PANEL2,fg=TEXT,activebackground="#343d50",activeforeground=TEXT,relief="flat",bd=0,padx=10,pady=6,cursor="hand2").pack(side="left")
+   tk.Button(links,text="Commit original ↗",command=lambda u=commit_url:webbrowser.open(u),bg=PANEL2,fg=MUTED,activebackground="#343d50",activeforeground=TEXT,relief="flat",bd=0,padx=10,pady=6,cursor="hand2").pack(side="left",padx=8)
+  foot=tk.Frame(win,bg=BG); foot.pack(fill="x",padx=24,pady=(0,18))
+  self.label(foot,"Las versiones archivadas se conservan sin modificar. Las versiones de la aplicación (0.4.x) son distintas de las versiones del motor.",8,MUTED,False,BG,wraplength=700,justify="left").pack(anchor="w")
  def _start_engine(self):
   try:
    path=engine_path(); folder=os.path.join(os.environ.get("LOCALAPPDATA",os.path.expanduser("~")),"PeriChess"); os.makedirs(folder,exist_ok=True); self.log_path=os.path.join(folder,"engine.log"); self.log=open(self.log_path,"a",encoding="utf-8")
@@ -112,8 +136,10 @@ class PeriChessApp:
    if self.last_move and sq in (self.last_move.from_square,self.last_move.to_square): color="#c5bd68" if (row+col)%2==0 else "#9a9b50"
    if sq==self.selected: color=HIGHLIGHT
    p=self.board.piece_at(sq); text=PIECES[p.color][p.piece_type] if p else ""
-   if sq in targets and p is None: text="·"; b.config(font=("Segoe UI",35,"bold"),fg=DOT)
-   else: b.config(font=("Segoe UI Symbol",34),fg="#202431")
+   if sq in targets and p is None: text="•"; b.config(font=("Segoe UI",28,"bold"),fg="#263b32",relief="flat")
+   elif p and p.color: b.config(font=("Segoe UI Symbol",35,"bold"),fg="#fffaf0",relief="flat",highlightthickness=1,highlightbackground="#d9d1c1")
+   elif p: b.config(font=("Segoe UI Symbol",35,"bold"),fg="#202431",relief="flat",highlightthickness=1,highlightbackground="#596052")
+   else: b.config(font=("Segoe UI Symbol",32),fg="#202431",relief="flat")
    b.config(text=text,bg=color,activebackground=color)
   self.moves.delete(0,tk.END); tmp=chess.Board(); sans=[]
   for m in self.board.move_stack: sans.append(tmp.san(m)); tmp.push(m)
