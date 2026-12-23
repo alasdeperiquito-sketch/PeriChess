@@ -505,10 +505,12 @@ int main(int argc,char**argv){
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);if(ownBook){Move bm=findBookMove(pos);if(bm.from>=0){std::cout<<"bestmove "<<uciMove(bm)<<std::endl;continue;}}int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
   Position snapshot=pos;auto prior=gameHistory;const int workers=threadCount;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior,workers](){
    const int maxDepth=std::clamp(depth,1,MAX_PLY-2);
+   // Treat UCI Hash as a shared budget instead of multiplying it by worker count.
+   const size_t workerHashMB=std::max<size_t>(1,hashMB/(size_t)workers);
    const uint64_t perWorkerNodes=nodeLimit?std::max<uint64_t>(1,nodeLimit/(uint64_t)workers):0;
    std::vector<std::thread> helpers;helpers.reserve((size_t)workers-1);
-   for(int i=1;i<workers;++i){helpers.emplace_back([&](){std::vector<TTEntry> localTT;Searcher helper(hashMB,localTT,stopSearch,perWorkerNodes,prior);helper.started=std::chrono::steady_clock::now();(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false);});}
-   Searcher primary(hashMB,globalTT,stopSearch,perWorkerNodes,prior);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
+   for(int i=1;i<workers;++i){helpers.emplace_back([&](){std::vector<TTEntry> localTT;Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior);helper.started=std::chrono::steady_clock::now();(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false);});}
+   Searcher primary(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
    stopSearch.store(true);for(auto&h:helpers)if(h.joinable())h.join();
    std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;
   });}
