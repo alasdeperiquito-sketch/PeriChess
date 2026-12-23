@@ -7,7 +7,10 @@ This branch integrates the requested strength upgrades. It is not a claim that a
 - Material/sacrifice awareness: retains SEE/MVV-LVA ordering from 3.1. SEE is a search-ordering estimate, not a hard prohibition; sacrifices remain possible when full search justifies them.
 - Tactical safety ordering: quiet moves landing on attacked, undefended squares receive a negative ordering adjustment. This is an ordering hint, not a move filter.
 - Endgame evaluation: adds king-distance terms for passed-pawn races when material phase is low.
-- Opening-book interface: optional weighted book loaded through UCI options OwnBook and BookFile. Entries are matched against legal moves and the engine's deterministic Zobrist position key.
+- Opening-book interface: optional weighted book loaded through UCI options OwnBook and BookFile. Entries are matched against legal moves and the engine's deterministic Zobrist position key; a smoke test verifies loading and selection.
+- Quiescence: searches bounded quiet checking moves near the horizon and all legal evasions when in check, in addition to captures/promotions.
+- Tactical regression: includes forced mate-in-one tests for both sides.
+- Teacher NNUE pipeline: local PGN annotator generates Stockfish centipawn labels (`training/annotate_pgn_stockfish.py`), and a game-split trainer creates experimental PCNNUE01 candidates (`training/train_nnue_teacher.py`).
 - Automated validation: Linux/Windows compilation, move-generation and UCI/NNUE smoke tests, Android OEX build, and a color-balanced Stockfish 13 match workflow are configured for this branch.
 
 ## Still required before calling the whole list complete
