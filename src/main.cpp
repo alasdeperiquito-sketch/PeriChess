@@ -494,12 +494,21 @@ struct Searcher{
  }
  std::chrono::steady_clock::time_point started;
 };
+bool evalCacheSelfTest(){
+ auto validCache=[](const Position&p){return p.baseMG==recomputeBaseMG(p)&&p.baseEG==recomputeBaseEG(p)&&p.phase==recomputePhase(p);};
+ const char* fens[]={START_FEN,"r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1","4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1","4k3/P7/8/8/8/8/8/4K3 w - - 0 1","r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"};
+ for(const char* fen:fens){Position p;if(!loadFen(p,fen)||!validCache(p))return false;for(const Move&m:legal(p)){Position q=play(p,m);if(!validCache(q))return false;}}
+ Position p;if(!loadFen(p,START_FEN))return false;uint64_t rng=0x5eed1234ULL;
+ for(int ply=0;ply<600;++ply){if(!validCache(p))return false;auto ms=legal(p);if(ms.empty()){if(!loadFen(p,START_FEN))return false;continue;}rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;p=play(p,ms[(size_t)(rng%ms.size())]);if(!validCache(p))return false;}
+ return true;
+}
 std::atomic<bool> stopSearch{false};std::thread worker;
 void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 }
 int main(int argc,char**argv){
  PeriBitboards::init();
  if(argc==2&&std::string(argv[1])=="--bitboard-selftest"){const bool ok=PeriBitboards::selfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
+ if(argc==2&&std::string(argv[1])=="--eval-cache-selftest"){const bool ok=evalCacheSelfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
  if(argc==3&&std::string(argv[1])=="--threat-score-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<predictedOpponentThreatPenalty(p,-p.side)<<'\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--king-safety-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<kingSafetyPenalty(p,p.side)<<'\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--book-key-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<std::hex<<hash(p)<<'\n';return 0;}
