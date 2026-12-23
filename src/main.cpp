@@ -408,12 +408,12 @@ struct Searcher{
   }
   return best;
  }
- Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite,bool report=true,Move preferredRoot={}){
+ Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite,bool report=true,Move preferredRoot={},bool forecast=true){
   auto root=legal(p);
   if(root.empty())return{};
   rootBest=preferredRoot.from>=0?preferredRoot:root[0];
   std::vector<std::pair<Move,int>> rootThreats;
-  if(threatAnalysis){rootThreats.reserve(root.size());for(const Move& m:root)rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});}
+  if(forecast&&threatAnalysis){rootThreats.reserve(root.size());for(const Move& m:root)rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});}
   auto threatFor=[&](const Move& m){
    for(const auto& item:rootThreats)
     if(item.first.from==m.from&&item.first.to==m.to&&item.first.promotion==m.promotion)return item.second;
@@ -529,7 +529,29 @@ int main(int argc,char**argv){
    const size_t workerHashMB=std::max<size_t>(1,hashMB/(size_t)workers);
    const uint64_t perWorkerNodes=nodeLimit;
    std::vector<std::thread> helpers;helpers.reserve((size_t)workers-1);std::atomic<uint32_t> sharedRootHint{0};std::atomic<uint64_t> sharedNodes{0};
-   for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){std::vector<TTEntry> localTT;Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);helper.started=std::chrono::steady_clock::now();auto seeds=legal(snapshot);Move seed=seeds.empty()?Move{}:seeds[(size_t)i%seeds.size()];(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed);});}
+   for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){
+    auto seeds=legal(snapshot);
+    if(i==2){
+     // Tactical-defense specialist: rank root moves by opponent reply exposure and SEE.
+     int bestScore=-INF;Move safest{};
+     for(const Move& candidate:seeds){
+      const Position child=play(snapshot,candidate);
+      int score=-predictedOpponentThreatPenalty(child,snapshot.side);
+      if(snapshot.b[candidate.to]||candidate.ep)score+=staticExchange(snapshot,candidate);
+      if(check(child,-snapshot.side))score+=35;
+      if(score>bestScore){bestScore=score;safest=candidate;}
+     }
+     if(safest.from>=0){uint32_t raw=0x80000000u|(uint32_t)safest.from|((uint32_t)safest.to<<7)|((uint32_t)(unsigned char)safest.promotion<<14);sharedRootHint.store(raw,std::memory_order_relaxed);}
+     return;
+    }
+    std::vector<TTEntry> localTT;
+    Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);
+    helper.started=std::chrono::steady_clock::now();
+    Move seed=seeds.empty()?Move{}:seeds[(size_t)i%seeds.size()];
+    // Worker 1 explores independently; worker 3 specializes in opponent replies.
+    const bool opponentReplyWorker=(i==3);
+    (void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed,opponentReplyWorker);
+   });}
    Searcher primary(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
    stopSearch.store(true);for(auto&h:helpers)if(h.joinable())h.join();
    std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;
