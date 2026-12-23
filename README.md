@@ -1,16 +1,21 @@
 # PeriChess
 
-Independent chess engine written in C++20, with a native Android companion app and compatibility with external chess GUIs.
+Independent chess engine written in C++20, with a Windows desktop application, native Android companion app and compatibility with external chess GUIs.
+
+## Windows desktop app
+
+The Windows build produces a standalone `PeriChess.exe` with:
+- A graphical chessboard and legal move validation.
+- Human-vs-PeriChess games (the engine plays Black).
+- Difficulty selection (search depth 1–8).
+- New game, move list and undo controls.
+- The C++ engine bundled inside the executable; no separate engine file or Python installation is required.
+
+Download the latest `PeriChess-Windows` artifact from the [GitHub Actions build](https://github.com/alasdeperiquito-sketch/PeriChess/actions/workflows/build.yml). The executable is packaged automatically on Windows runners.
 
 ## Android app
 
-The Android package now includes a standalone PeriChess app shell with:
-- A dark interface for selecting archived PeriChess engine generations.
-- Seven difficulty profiles.
-- Local persistence of the selected version and difficulty.
-- The original OEX provider remains available for Chessis and other compatible GUIs.
-
-The first UI milestone is the engine library and settings screen. In-app legal move handling, game sessions, and version-vs-version matches are still being integrated; the selector does not yet launch a playable game.
+The Android package includes a standalone PeriChess app shell and the original OEX provider for Chessis and other compatible GUIs. The current Android screen is an initial launcher/catalogue milestone; a complete in-app chessboard and game controller are still being integrated.
 
 ## Immutable engine archive
 
@@ -23,14 +28,15 @@ See [the engine archive](engines/README.md) and [catalogue](engines/catalog.json
 
 ## Interfaces
 
-- **UCI:** primary protocol for compatible desktop GUIs such as Cute Chess, Arena, and BanksiaGUI.
+- **UCI:** compatible with external desktop GUIs such as Cute Chess, Arena, and BanksiaGUI.
+- **Windows GUI:** standalone `PeriChess.exe`.
 - **Android OEX:** remains available for Chessis and other OEX-compatible GUIs.
-- **Standalone Android UI:** engine library and difficulty selection are now included.
-- **XBoard/WinBoard:** planned adapter.
 
 See [Android OEX integration](docs/ANDROID-OEX.md) and [interface compatibility](docs/INTERFACES.md).
 
-## Desktop build
+## Desktop development build
+
+The Windows release workflow compiles the C++ engine, installs the Python GUI dependencies and packages the application with PyInstaller. For a direct engine build:
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -57,13 +63,12 @@ Implemented:
 
 Start-position perft checks match known node totals through depth 4: 20, 400, 8,902, and 197,281.
 
-**Limitations:** PeriChess is an early playable engine, not a Stockfish-strength engine. It still has no transposition table, robust UCI time-management/stop handling, NNUE, or comprehensive special-position test suite. The v0.1.0 archive is a historical protocol prototype, not a playable opponent. The app UI milestone is not yet a complete chess game.
+**Limitations:** PeriChess is an early playable engine, not a Stockfish-strength engine. It still has no transposition table, robust UCI time-management/stop handling, NNUE, or comprehensive special-position test suite. The v0.1.0 archive is a historical protocol prototype, not a playable opponent.
 
 ## Roadmap
 
-1. Connect the selected archived binary and difficulty profile to the app's game controller.
-2. Implement the native chessboard, legal player moves, game history and saved matches.
-3. Add version-vs-version matches and statistics.
-4. Add automated perft tests for standard and special positions.
-5. Add a transposition table and robust UCI time controls/stop handling.
-6. Validate Android OEX discovery and game stability in Chessis.
+1. Connect the selected archived binary and difficulty profile to the Android game controller.
+2. Add version-vs-version matches and statistics.
+3. Add automated perft tests for standard and special positions.
+4. Add a transposition table and robust UCI time controls/stop handling.
+5. Validate Android OEX discovery and game stability in Chessis.
