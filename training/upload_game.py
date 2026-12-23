@@ -25,7 +25,7 @@ def main() -> int:
     parser.add_argument("pgn", type=Path, help="One completed PGN exported from the chess GUI")
     parser.add_argument("--api", default=os.getenv("PERICHESS_LEARNING_API", DEFAULT_API))
     parser.add_argument("--engine-name", default="PeriChess")
-    parser.add_argument("--engine-version", default="0.4.0")
+    parser.add_argument("--engine-version", default="1.0.0")
     parser.add_argument("--opponent", default="unknown")
     parser.add_argument("--source", default="chessis-pgn")
     args = parser.parse_args()
