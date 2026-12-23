@@ -283,7 +283,7 @@ std::vector<TTEntry> globalTT;
 std::mutex outputMutex;
 struct Searcher{
  std::vector<TTEntry>&tt;std::array<std::array<Move,2>,MAX_PLY>killers{};int history[2][128][128]{};std::atomic<bool>&stop;std::chrono::steady_clock::time_point deadline{};bool timed=false;uint64_t nodes=0,nodeLimit=0;Move rootBest{};std::vector<uint64_t> repetition;
- explicit Searcher(size_t mb,std::atomic<bool>&s,uint64_t limit,const std::vector<uint64_t>& prior):tt(globalTT),stop(s),nodeLimit(limit),repetition(prior){size_t entries=std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry));if(tt.size()!=entries)tt.assign(entries,TTEntry{});}
+ explicit Searcher(size_t mb,std::vector<TTEntry>& table,std::atomic<bool>&s,uint64_t limit,const std::vector<uint64_t>& prior):tt(table),stop(s),nodeLimit(limit),repetition(prior){size_t entries=std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry));if(tt.size()!=entries)tt.assign(entries,TTEntry{});}
  bool stopped(){if(stop.load())return true;if(nodeLimit&&nodes>=nodeLimit){stop.store(true);return true;}if(timed&&((nodes&2047)==0)&&std::chrono::steady_clock::now()>=deadline){stop.store(true);return true;}return false;}
  bool repeated(uint64_t k)const{return std::count(repetition.begin(),repetition.end(),k)>=2;}
  int moveSafetyPenalty(const Position&p,const Move&m) const {
@@ -401,7 +401,7 @@ struct Searcher{
   }
   return best;
  }
- Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite){
+ Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite,bool report=true){
   auto root=legal(p);
   if(root.empty())return{};
   rootBest=root[0];
@@ -473,10 +473,10 @@ struct Searcher{
     auto elapsed=std::max<long long>(1,std::chrono::duration_cast<std::chrono::milliseconds>(
       std::chrono::steady_clock::now()-started).count());
     {
-     std::lock_guard<std::mutex>g(outputMutex);
+     if(report){std::lock_guard<std::mutex>g(outputMutex);
      const uint64_t nps=nodes*1000ULL/(uint64_t)elapsed;
      std::cout<<"info depth "<<d<<" score cp "<<best<<" nodes "<<nodes
-              <<" time "<<elapsed<<" nps "<<nps<<" pv "<<uciMove(rootBest)<<std::endl;
+              <<" time "<<elapsed<<" nps "<<nps<<" pv "<<uciMove(rootBest)<<std::endl;}
     }
     break;
    }
@@ -495,15 +495,23 @@ int main(int argc,char**argv){
  if((argc==3&&std::string(argv[1])=="--perft")||(argc==4&&std::string(argv[1])=="--perft-fen")){Position p;bool ok=argc==3?loadFen(p,START_FEN):loadFen(p,argv[3]);if(!ok)return 2;std::function<uint64_t(const Position&,int)>perft=[&](const Position&x,int d)->uint64_t{if(!d)return 1;uint64_t n=0;for(auto&m:legal(x))n+=perft(play(x,m),d-1);return n;};std::cout<<perft(p,std::max(0,std::atoi(argv[2])))<<'\n';return 0;}
  if(argc==4&&std::string(argv[1])=="--nnue-eval"){Position p;if(!loadFen(p,argv[3]))return 2;if(!network.load(argv[2]))return 3;std::cout<<network.eval(p)<<'\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
- Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
+ Position pos;loadFen(pos,START_FEN);size_t hashMB=32;int threadCount=1;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 4.3.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 4.3.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name Threads type spin default 1 min 1 max 4\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
- else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
+ else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="Threads"){try{threadCount=std::clamp(std::stoi(value),1,4);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
  else if(cmd=="position"){stopAndJoin();std::string kind;in>>kind;Position cand;bool ok=false;if(kind=="startpos")ok=loadFen(cand,START_FEN);else if(kind=="fen"){std::string fen,part;for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;}ok=loadFen(cand,fen);}if(ok){std::vector<uint64_t> history;history.push_back(hash(cand));std::string tok;if(in>>tok&&tok=="moves")while(in>>tok){if(!applyUciMove(cand,tok)){ok=false;break;}history.push_back(hash(cand));}if(ok){pos=cand;gameHistory=std::move(history);}}}
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);if(ownBook){Move bm=findBookMove(pos);if(bm.from>=0){std::cout<<"bestmove "<<uciMove(bm)<<std::endl;continue;}}int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
-  Position snapshot=pos;auto prior=gameHistory;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior](){Searcher s(hashMB,stopSearch,nodeLimit,prior);s.started=std::chrono::steady_clock::now();Move m=s.run(snapshot,std::clamp(depth,1,MAX_PLY-2),mt,wt,bt,wi,bi,mtg,infinite);std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;});}
+  Position snapshot=pos;auto prior=gameHistory;const int workers=threadCount;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior,workers](){
+   const int maxDepth=std::clamp(depth,1,MAX_PLY-2);
+   const uint64_t perWorkerNodes=nodeLimit?std::max<uint64_t>(1,nodeLimit/(uint64_t)workers):0;
+   std::vector<std::thread> helpers;helpers.reserve((size_t)workers-1);
+   for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){std::vector<TTEntry> localTT;Searcher helper(hashMB,localTT,stopSearch,perWorkerNodes,prior);helper.started=std::chrono::steady_clock::now();(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false);});}
+   Searcher primary(hashMB,globalTT,stopSearch,perWorkerNodes,prior);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
+   stopSearch.store(true);for(auto&h:helpers)if(h.joinable())h.join();
+   std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;
+  });}
  else if(cmd=="stop")stopAndJoin();
  else if(cmd=="quit"){stopAndJoin();break;}
  }
