@@ -2,16 +2,18 @@
 
 ## Status
 
-This document is the implementation contract for the 5.0 development branch. It is not a claim that the features below are already implemented. The 4.3 engine remains the known-good baseline.
+This document tracks the implementation contract and current status of the 5.0 development branch. The 4.3 branch remains untouched as the known-good baseline.
 
 ## Architecture
 
 Four independently scheduled workers report to a coordinator:
 
 1. **Main search worker** — authoritative iterative-deepening alpha-beta/PVS search.
-2. **Parallel exploration worker** — Lazy-SMP-style search of the same root with independent search heuristics and a safely shared or partitioned transposition table.
-3. **Tactical defense worker** — checks, checkmates, hanging pieces, SEE, forks, pins, discovered attacks, open lines and king exposure.
-4. **Opponent-response worker** — examines candidate moves and the opponent's legal replies, then identifies forcing continuations and defensive resources.
+2. **Parallel exploration worker** — independent Lazy-SMP-style search with a private transposition table and a distinct root seed.
+3. **Tactical defense worker** — ranks root candidates using opponent-reply exposure and SEE, publishing a soft root-ordering hint.
+4. **Opponent-response worker** — performs a second search with the opponent-reply forecast enabled.
+
+The main search remains authoritative. Root hints affect ordering only; they cannot directly force the final move. The workers coordinate stop requests and aggregate node counts atomically. Their transposition tables are partitioned/private rather than concurrently mutated.
 
 The coordinator must compare scores only when their perspective, root position, search depth and score conventions match. A specialist may request deeper verification, but must never veto a move solely from a heuristic penalty. The final move must be validated by the main search.
 
@@ -26,15 +28,15 @@ The six planned optimizations are:
 - Lazy SMP parallel search with configurable worker count.
 - Incremental evaluation/NNUE accumulator updates, with a classical-evaluation fallback.
 
-These are substantial changes. The 0x88 move generator cannot be described as converted until bitboard move generation is implemented and validated against perft. Incremental evaluation cannot be claimed until make/unmake updates and full-recalculation equivalence tests pass.
+Implemented status: piece bitboards are maintained incrementally; Magic Bitboards generate rook/bishop attacks; slider, knight and king move targets use bitboards; pawn move generation and mailbox board storage remain 0x88. Classical material, piece-square and phase terms are incrementally maintained in `Position` and checked against full recomputation across special positions and randomized legal play. NNUE feature gathering now iterates bitboards, but its 64-value accumulator is still recomputed per evaluation; fully incremental NNUE accumulator updates remain pending. TT replacement now considers entry age and depth, and a shared atomic root hint coordinates ordering.
 
 ## UCI controls
 
-Planned controls:
+Implemented controls:
 
 - `Threads` (1–4 initially; runtime default chosen conservatively).
 - `Hash` (existing option).
-- `ThreatAnalysis` (enable/disable tactical specialist).
+- `ThreatAnalysis` (enable/disable root tactical forecast).
 - `Clear Hash` (existing option).
 
 OEX package/application ID must remain `org.perichess.oex`. Android builds must retain arm64-v8a, armeabi-v7a, x86 and x86_64. No chess GUI is part of this project.
@@ -58,6 +60,10 @@ Tests should replay complete legal positions and assert that the engine does not
 6. Match testing uses equal hardware, time, hash and color balance against the same Stockfish 13 binary.
 7. No strength or speed improvement is claimed until measured results support it.
 
-## Rollout
+## Current verification and remaining work
 
-Implement in small verified stages. Keep 4.3 untouched as the baseline. Do not enable experimental parallel/tactical features by default until correctness and performance tests pass.
+- Implemented: four-role worker coordinator, atomic stop and aggregate node counting, private per-worker hash tables, shared root ordering hint, age/depth-aware TT replacement, 1–4 thread UCI option, bitboard/magic attack generation, incremental classical evaluation, bitboard NNUE feature gathering, tactical forecast controls and checking-move ordering.
+- CI added: exhaustive magic occupancy checks, start-position and Kiwipete perft, randomized incremental-evaluation equivalence, UCI thread checks, tactical regression positions, NNUE mapping and 1–4 thread NPS runs.
+- Remaining: full bitboard board-state conversion, genuinely incremental NNUE accumulators, race-detector stress coverage, device-side benchmarks and statistically useful Stockfish 13 matches.
+
+Keep 4.3 untouched as the baseline. Do not claim a strength or speed improvement until the current CI and controlled match results support it.
