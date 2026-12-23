@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<enginelist>
+    <engine
+        name="PeriChess 0.4.0"
+        filename="libperichess.so"
+        target="arm64-v8a|x86_64" />
+</enginelist>
