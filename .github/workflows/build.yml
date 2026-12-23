@@ -1,7 +1,7 @@
 name: Build PeriChess Engine
 on:
   push:
-    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
+    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore ]
   pull_request:
     branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
   workflow_dispatch:
@@ -40,6 +40,8 @@ jobs:
         run: python tests/perft_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify UCI protocol and search
         run: python tests/uci_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+      - name: Verify Lazy SMP thread counts
+        run: python tests/uci_threads_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Measure game-like search NPS
         if: runner.os == 'Linux'
         run: python tests/nps_benchmark.py --engine build/perichess --movetime-ms 5000 --hash-mb 128 --output-dir artifacts/nps
