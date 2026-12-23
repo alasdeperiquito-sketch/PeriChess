@@ -32,6 +32,8 @@ def main() -> int:
     perichess = chess.engine.SimpleEngine.popen_uci(str(args.perichess), timeout=15)
     stockfish = chess.engine.SimpleEngine.popen_uci(str(args.stockfish), timeout=15)
     results = {"1-0": 0, "0-1": 0, "1/2-1/2": 0}
+    perichess_results = {"wins": 0, "draws": 0, "losses": 0}
+    perichess_score = 0.0
     pgn_games = []
     try:
         perichess.configure({"Hash": args.hash_mb})
@@ -51,7 +53,8 @@ def main() -> int:
             for _ in range(args.max_plies):
                 if board.is_game_over(claim_draw=True):
                     break
-                engine = perichess if board.turn == chess.WHITE == perichess_white or board.turn == chess.BLACK == (not perichess_white) else stockfish
+                perichess_to_move = (board.turn == chess.WHITE and perichess_white) or (board.turn == chess.BLACK and not perichess_white)
+                engine = perichess if perichess_to_move else stockfish
                 result = engine.play(board, chess.engine.Limit(time=args.move_time))
                 if result.move is None or result.move not in board.legal_moves:
                     raise RuntimeError(f"Illegal or missing move from {engine.id}: {result.move}")
@@ -66,6 +69,9 @@ def main() -> int:
                 game.headers["Termination"] = outcome.termination.name
             game.headers["Result"] = result_text
             results[result_text] += 1
+            perichess_result = "draws" if result_text == "1/2-1/2" else ("wins" if result_text == ("1-0" if perichess_white else "0-1") else "losses")
+            perichess_results[perichess_result] += 1
+            perichess_score += 0.5 if perichess_result == "draws" else (1.0 if perichess_result == "wins" else 0.0)
             pgn_games.append(str(game))
             print(f"Game {index + 1}/{args.games}: {game.headers['White']} - {game.headers['Black']} {result_text}")
     finally:
@@ -73,8 +79,6 @@ def main() -> int:
         stockfish.quit()
 
     args.pgn.write_text("\n\n".join(pgn_games) + "\n", encoding="utf-8")
-    points = results["1-0"] + 0.5 * results["1/2-1/2"]
-    perichess_score = points if args.games % 2 == 0 else points
     summary = {
         "perichess_version": "1.0.0",
         "opponent": "Stockfish 13",
@@ -83,6 +87,7 @@ def main() -> int:
         "hash_mb_each": args.hash_mb,
         "colors_balanced": True,
         "results_by_white_black": results,
+        "perichess_wins_draws_losses": perichess_results,
         "perichess_score_points": perichess_score,
         "perichess_score_percent": 100.0 * perichess_score / args.games,
         "pgn": str(args.pgn),
