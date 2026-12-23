@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <vector>
 #include <algorithm>
+#include <bit>
+#include <cstdlib>
 
 namespace PeriBitboards {
 using U64 = uint64_t;
@@ -24,11 +26,11 @@ inline U64 relevantMask(int sq,bool bishop){
  for(int d=lo;d<hi;++d){int x=f+df[d],y=r+dr[d];while(x>=0&&x<8&&y>=0&&y<8){int nx=x+df[d],ny=y+dr[d];if(nx<0||nx>=8||ny<0||ny>=8)break;m|=U64(1)<<(y*8+x);x=nx;y=ny;}}
  return m;
 }
-inline U64 subsetOccupancy(unsigned index,U64 mask){U64 o=0;unsigned bit=0;while(mask){unsigned sq=__builtin_ctzll(mask);mask&=mask-1;if(index&(1u<<bit))o|=U64(1)<<sq;++bit;}return o;}
+inline U64 subsetOccupancy(unsigned index,U64 mask){U64 o=0;unsigned bit=0;while(mask){unsigned sq=std::countr_zero(mask);mask&=mask-1;if(index&(1u<<bit))o|=U64(1)<<sq;++bit;}return o;}
 inline void buildSlider(bool bishop){
  auto& entries=bishop?bishopEntry:rookEntry;auto& table=bishop?bishopTable:rookTable;const auto& magics=bishop?bishopMagic:rookMagic;
  size_t total=0;
- for(int sq=0;sq<64;++sq){U64 mask=relevantMask(sq,bishop);unsigned bits=__builtin_popcountll(mask);entries[sq]={mask,magics[sq],64-bits,(unsigned)total,1u<<bits};total+=1u<<bits;}
+ for(int sq=0;sq<64;++sq){U64 mask=relevantMask(sq,bishop);unsigned bits=std::popcount(mask);entries[sq]={mask,magics[sq],64-bits,(unsigned)total,1u<<bits};total+=1u<<bits;}
  table.assign(total,0);
  for(int sq=0;sq<64;++sq){const auto&e=entries[sq];std::vector<uint8_t> used(e.size,0);
   for(unsigned i=0;i<e.size;++i){U64 occ=subsetOccupancy(i,e.mask);unsigned idx=(unsigned)((occ*e.magic)>>e.shift);U64 attacks=rayAttacks(sq,occ,bishop);
