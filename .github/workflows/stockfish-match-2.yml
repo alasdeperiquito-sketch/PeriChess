@@ -76,7 +76,7 @@ jobs:
         with:
           name: PeriChess-4.2-vs-Stockfish13-2s-100games
           path: |
-            perichess/artifacts/perichess-4.1-vs-stockfish13.pgn
-            perichess/artifacts/match-summary-4.1.json
+            perichess/artifacts/perichess-4.2-vs-stockfish13.pgn
+            perichess/artifacts/match-summary-4.2.json
           if-no-files-found: error
           retention-days: 30
