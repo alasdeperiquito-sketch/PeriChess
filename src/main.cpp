@@ -2,6 +2,9 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cctype>
+#include <cstdlib>
+#include <functional>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -27,7 +30,7 @@ int fileOf(int s){return s&7;} int rankOf(int s){return s>>4;}
 std::string sqName(int s){std::string x="a1";x[0]=char('a'+fileOf(s));x[1]=char('1'+rankOf(s));return x;}
 int parseSq(const std::string&s){if(s.size()!=2||s[0]<'a'||s[0]>'h'||s[1]<'1'||s[1]>'8')return -1;return(s[1]-'1')*16+s[0]-'a';}
 bool loadFen(Position&p,const std::string&fen){
- p=Position{};std::istringstream in(fen);std::string place,stm,rights,ep;
+ p=Position{};p.castle=0;std::istringstream in(fen);std::string place,stm,rights,ep;
  if(!(in>>place>>stm>>rights>>ep))return false;int r=7,f=0;
  for(char c:place){if(c=='/'){if(f!=8||r==0)return false;--r;f=0;}else if(c>='1'&&c<='8'){f+=c-'0';if(f>8)return false;}else if(std::string("pnbrqkPNBRQK").find(c)!=std::string::npos){if(f>=8)return false;p.b[r*16+f++]=c;}else return false;}
  if(r!=0||f!=8)return false;if(stm=="w")p.side=1;else if(stm=="b")p.side=-1;else return false;
@@ -86,7 +89,7 @@ struct Searcher{
  explicit Searcher(size_t mb,std::atomic<bool>&s):tt(std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry))),stop(s){}
  bool stopped(){if(stop.load())return true;if(timed&&((nodes&2047)==0)&&std::chrono::steady_clock::now()>=deadline){stop.store(true);return true;}return false;}
  int scoreMove(const Position&p,const Move&m,const Move&ttm,int ply){if(m.from==ttm.from&&m.to==ttm.to&&m.promotion==ttm.promotion)return 2000000;if(m.promotion)return 1000000+value(m.promotion);char c=p.b[m.to];if(m.ep)c=p.side==1?'p':'P';if(c)return 1000000+value(c)*10-value(p.b[m.from]);if(ply<MAX_PLY){for(int k=0;k<2;++k)if(killers[ply][k].from==m.from&&killers[ply][k].to==m.to)return 900000-k;}return history[p.side==1?0:1][m.from][m.to];}
- int qsearch(const Position&p,int alpha,int beta,int ply){if(stopped())return 0;++nodes;bool chk=check(p,p.side);int stand=chk?-INF:evaluate(p);if(!chk){if(stand>=beta)return beta;if(stand>alpha)alpha=stand;}auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;if(!chk)ms.erase(std::remove_if(ms.begin(),ms.end(),[&](const Move&m){return !m.ep&&!m.promotion&&!p.b[m.to];}),ms.end());std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,{},ply)>scoreMove(p,b,{},ply);});for(auto&m:ms){int sc=-qsearch(play(p,m),-beta,-alpha,ply+1);if(sc>=beta)return beta;if(sc>alpha)alpha=sc;}return alpha;}
+ int qsearch(const Position&p,int alpha,int beta,int ply){if(ply>=MAX_PLY-1)return evaluate(p);if(stopped())return 0;++nodes;bool chk=check(p,p.side);int stand=chk?-INF:evaluate(p);if(!chk){if(stand>=beta)return beta;if(stand>alpha)alpha=stand;}auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;if(!chk)ms.erase(std::remove_if(ms.begin(),ms.end(),[&](const Move&m){return !m.ep&&!m.promotion&&!p.b[m.to];}),ms.end());std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,{},ply)>scoreMove(p,b,{},ply);});for(auto&m:ms){int sc=-qsearch(play(p,m),-beta,-alpha,ply+1);if(sc>=beta)return beta;if(sc>alpha)alpha=sc;}return alpha;}
  int search(const Position&p,int depth,int alpha,int beta,int ply){if(stopped())return 0;++nodes;if(p.half>=100)return 0;if(ply>=MAX_PLY-1)return evaluate(p);bool chk=check(p,p.side);if(chk&&depth>0)++depth;if(depth<=0)return qsearch(p,alpha,beta,ply);
  uint64_t key=hash(p);TTEntry&e=tt[key%tt.size()];Move ttMove{};if(e.key==key){ttMove=e.best;int v=e.score;if(v>MATE-1000)v-=ply;else if(v< -MATE+1000)v+=ply;if(e.depth>=depth){if(e.bound==0)return v;if(e.bound==1&&v<=alpha)return v;if(e.bound==2&&v>=beta)return v;}}
  int orig=alpha;auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,ttMove,ply)>scoreMove(p,b,ttMove,ply);});int best=-INF;Move bestMove=ms[0];for(auto&m:ms){int sc=-search(play(p,m),depth-1,-beta,-alpha,ply+1);if(stopped())return 0;if(sc>best){best=sc;bestMove=m;}if(sc>alpha)alpha=sc;if(alpha>=beta){if(!p.b[m.to]&&!m.ep&&!m.promotion&&ply<MAX_PLY){killers[ply][1]=killers[ply][0];killers[ply][0]=m;history[p.side==1?0:1][m.from][m.to]+=depth*depth;}break;}}
@@ -114,7 +117,7 @@ int main(int argc,char**argv){
  else if(cmd=="ucinewgame"){stopAndJoin();loadFen(pos,START_FEN);}
  else if(cmd=="position"){stopAndJoin();std::string kind;in>>kind;Position cand;bool ok=false;if(kind=="startpos")ok=loadFen(cand,START_FEN);else if(kind=="fen"){std::string fen,part;for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;}ok=loadFen(cand,fen);}if(ok){std::string tok;if(in>>tok&&tok=="moves")while(in>>tok)if(!apply(cand,tok)){ok=false;break;}if(ok)pos=cand;}}
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes"){uint64_t ignored;in>>ignored;}}
-  Position snapshot=pos;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite](){Searcher s(hashMB,stopSearch);s.started=std::chrono::steady_clock::now();Move m=s.run(snapshot,std::clamp(depth,1,MAX_PLY-2),mt,wt,bt,wi,bi,mtg,infinite);std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;});}
+  Position snapshot=pos;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB](){Searcher s(hashMB,stopSearch);s.started=std::chrono::steady_clock::now();Move m=s.run(snapshot,std::clamp(depth,1,MAX_PLY-2),mt,wt,bt,wi,bi,mtg,infinite);std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;});}
  else if(cmd=="stop")stopAndJoin();
  else if(cmd=="quit"){stopAndJoin();break;}
  }
