@@ -15,6 +15,19 @@ Unfinished games (result `*`) are excluded. The default minimum is 10 completed 
 and 500 labelled positions. These are only minimums for an experiment, not evidence that
 the network is strong or ready for competitive play.
 
+## Automatic folder collection
+
+If Chessis exports PGNs into a folder on your computer, the watcher can upload each completed PGN once. Create a folder first, then run:
+
+```powershell
+py -m pip install -r training/upload_requirements.txt
+py training/watch_games.py .\\PeriChessGames
+```
+
+Keep that terminal open. Every 10 seconds it checks for stable `.pgn` files, uploads completed games, and records their SHA-256 hashes in `.perichess_uploaded.json` so the same file is not uploaded again. Stop it with Ctrl+C. Only put games played by PeriChess 0.4.0 in this folder; the watcher labels them as that engine version. Chessis must still export or save the PGN into this folder—the UCI protocol itself does not provide the final result to the engine.
+
+To upload one file manually instead, use `training/upload_game.py` as described below.
+
 ## Upload completed games from Chessis
 
 The UCI engine does not receive the final game result from the GUI. Export a completed game as one PGN file, then run this from the repository root:
