@@ -4,10 +4,26 @@ from tkinter import messagebox
 import chess
 
 APP_VERSION="0.4.0"
+# La versión se genera dentro del paquete durante GitHub Actions.
+# Así no dependemos de dónde PyInstaller coloque los archivos de datos.
 try:
-    root_dir=getattr(sys,"_MEIPASS",os.path.dirname(os.path.abspath(__file__)))
-    with open(os.path.join(root_dir,"version.txt"),encoding="utf-8") as vf: APP_VERSION=vf.read().strip()
-except Exception: pass
+    from version_info import APP_VERSION
+except Exception:
+    try:
+        roots = [
+            getattr(sys, "_MEIPASS", ""),
+            os.path.dirname(os.path.abspath(sys.executable)),
+            os.path.dirname(os.path.abspath(__file__)),
+        ]
+        for root in roots:
+            if root:
+                candidate = os.path.join(root, "version.txt")
+                if os.path.isfile(candidate):
+                    with open(candidate, encoding="utf-8") as vf:
+                        APP_VERSION = vf.read().strip()
+                    break
+    except Exception:
+        pass
 
 CREAM="#eee9dc"; SAGE="#82977d"; DARK="#292d30"; DARK_EDGE="#15191b"; WHITE="#f8f6ef"; WHITE_EDGE="#62635f"
 BG="#202522"; LABEL="#596a55"; LABEL_LIGHT="#e8e2d5"
