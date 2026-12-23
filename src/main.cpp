@@ -69,6 +69,33 @@ std::vector<Move> legal(const Position&p){std::vector<Move>v;for(auto&m:pseudo(p
 std::string uciMove(const Move&m){std::string s=sqName(m.from)+sqName(m.to);if(m.promotion)s+=m.promotion;return s;}
 bool applyUciMove(Position&p,const std::string&s){for(auto&m:legal(p))if(uciMove(m)==s){p=play(p,m);return true;}return false;}
 int value(char p){switch(lower(p)){case'p':return 100;case'n':return 320;case'b':return 335;case'r':return 500;case'q':return 900;default:return 0;}}
+// Static Exchange Evaluation: estimate the material balance of a capture sequence
+// on one square. This is used for ordering only; it never vetoes a move.
+int staticExchange(const Position& position,const Move& first){
+ Position p=play(position,first);
+ char captured=first.ep?(position.side==1?'p':'P'):position.b[first.to];
+ int gains[32]{}; int depth=0;
+ gains[0]=value(captured);
+ if(first.promotion)gains[0]+=value(first.promotion)-value('p');
+ int target=first.to;
+ while(depth<30){
+  auto moves=legal(p);
+  Move best{}; int least=100000;
+  bool found=false;
+  for(const Move& m:moves){
+   if(m.to!=target)continue;
+   char attacker=p.b[m.from]; int cost=value(attacker);
+   if(cost<least){least=cost;best=m;found=true;}
+  }
+  if(!found)break;
+  char occupant=p.b[target];
+  ++depth;
+  gains[depth]=value(occupant)-gains[depth-1];
+  p=play(p,best);
+ }
+ while(depth>0){gains[depth-1]=-std::max(-gains[depth-1],gains[depth]);--depth;}
+ return gains[0];
+}
 uint64_t splitmix(uint64_t&x){uint64_t z=(x+=0x9e3779b97f4a7c15ULL);z=(z^(z>>30))*0xbf58476d1ce4e5b9ULL;z=(z^(z>>27))*0x94d049bb133111ebULL;return z^(z>>31);}
 struct Zobrist{uint64_t piece[12][128]{},side=0,castle[16]{},ep[128]{};Zobrist(){uint64_t s=0x5045524943484553ULL;for(auto&r:piece)for(auto&x:r)x=splitmix(s);side=splitmix(s);for(auto&x:castle)x=splitmix(s);for(auto&x:ep)x=splitmix(s);}};
 Zobrist Z;
@@ -175,7 +202,7 @@ struct Searcher{
   const bool capture=victim!=0;
   if(m.promotion)return 1500000+value(m.promotion)*8+(capture?value(victim)*16-value(p.b[m.from]):0);
   // MVV-LVA: prefer captures of valuable pieces by the least valuable attacker.
-  if(capture)return 1200000+value(victim)*16-value(p.b[m.from]);
+  if(capture)return 1200000+value(victim)*16-value(p.b[m.from])+staticExchange(p,m)*8;
   if(ply<MAX_PLY){
    for(int k=0;k<2;++k)
     if(killers[ply][k].from==m.from&&killers[ply][k].to==m.to)return 900000-k;
@@ -349,7 +376,7 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 3.0.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 3.1.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
