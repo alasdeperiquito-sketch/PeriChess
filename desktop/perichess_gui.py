@@ -137,7 +137,7 @@ class PeriChessApp:
    if sq==self.selected: color=HIGHLIGHT
    p=self.board.piece_at(sq); text=PIECES[p.color][p.piece_type] if p else ""
    if sq in targets and p is None: text="•"; b.config(font=("Segoe UI",28,"bold"),fg="#263b32",relief="flat")
-   elif p and p.color: b.config(font=("Segoe UI Symbol",35,"bold"),fg="#fffaf0",relief="flat",highlightthickness=1,highlightbackground="#d9d1c1")
+   elif p and p.color: b.config(font=("Segoe UI Symbol",35,"bold"),fg="#8b5e34",relief="flat",highlightthickness=1,highlightbackground="#d9d1c1")
    elif p: b.config(font=("Segoe UI Symbol",35,"bold"),fg="#202431",relief="flat",highlightthickness=1,highlightbackground="#596052")
    else: b.config(font=("Segoe UI Symbol",32),fg="#202431",relief="flat")
    b.config(text=text,bg=color,activebackground=color)
