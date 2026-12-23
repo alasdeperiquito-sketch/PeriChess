@@ -19,7 +19,7 @@ POSITIONS = [
     ("queenless_middlegame", "r2r2k1/pp2qppp/2n1bn2/2pp4/3P4/2P1PN2/PP1N1PPP/R2QR1K1 w - - 0 14"),
 ]
 
-def run_position(engine, name, fen, movetime_ms, hash_mb):
+def run_position(engine, name, fen, movetime_ms, hash_mb, threads):
     proc = subprocess.Popen(
         [engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, bufsize=1
@@ -37,6 +37,7 @@ def run_position(engine, name, fen, movetime_ms, hash_mb):
             if "uciok" in line:
                 break
         send(f"setoption name Hash value {hash_mb}")
+        send(f"setoption name Threads value {threads}")
         send("isready")
         while True:
             line = proc.stdout.readline()
@@ -85,6 +86,7 @@ def main():
     parser.add_argument("--engine", required=True)
     parser.add_argument("--movetime-ms", type=int, default=5000)
     parser.add_argument("--hash-mb", type=int, default=128)
+    parser.add_argument("--threads", type=int, choices=(1, 2, 3, 4), default=1)
     parser.add_argument("--output-dir", default="artifacts/nps")
     args = parser.parse_args()
     if args.movetime_ms < 500 or args.hash_mb < 1:
@@ -94,7 +96,7 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     results = []
     for name, fen in POSITIONS:
-        result = run_position(args.engine, name, fen, args.movetime_ms, args.hash_mb)
+        result = run_position(args.engine, name, fen, args.movetime_ms, args.hash_mb, args.threads)
         results.append(result)
         print(
             f"{name}: depth={result['depth']} nodes={result['nodes']} "
@@ -105,10 +107,10 @@ def main():
 
     values = [row["nps"] for row in results]
     summary = {
-        "engine": "PeriChess 4.3.0",
+        "engine": "PeriChess 5.0.0",
         "runner": "GitHub-hosted runner; hardware varies",
         "hash_mb": args.hash_mb,
-        "threads": 1,
+        "threads": args.threads,
         "movetime_ms_per_position": args.movetime_ms,
         "positions": results,
         "mean_nps": round(statistics.mean(values)),
