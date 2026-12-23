@@ -221,7 +221,8 @@ class PeriChessApp:
                 subprocess.Popen([path,"/SILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-"],close_fds=True)
                 self.root.after(0,self.close)
             except Exception as exc:
-                self.root.after(0,lambda:messagebox.showerror("Actualización",str(exc)))
+                err=str(exc)
+                self.root.after(0,lambda:messagebox.showerror("Actualización",err))
         threading.Thread(target=install,daemon=True).start()
 
     def close(self):
@@ -237,8 +238,11 @@ class PeriChessApp:
                 except Exception:
                     try: proc.kill()
                     except Exception: pass
+                if self.log:
+                    try: self.log.close()
+                    except Exception: pass
             threading.Thread(target=reap,daemon=True).start()
-        if self.log:
+        elif self.log:
             try: self.log.close()
             except Exception: pass
 
