@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import io
 import os
@@ -9,7 +10,7 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
-app = FastAPI(title="PeriChess Learning API", version="0.2.0")
+app = FastAPI(title="PeriChess Learning API", version="0.3.0")
 
 
 class GameIn(BaseModel):
@@ -19,6 +20,10 @@ class GameIn(BaseModel):
     result: Literal["1-0", "0-1", "1/2-1/2", "*"]
     pgn: str = Field(min_length=8, max_length=1_000_000)
     source: str = Field(default="uci", max_length=40)
+
+
+class GameBatchIn(BaseModel):
+    games: list[GameIn] = Field(min_length=1, max_length=100)
 
 
 def settings():
@@ -59,7 +64,43 @@ def parse_game(payload: GameIn):
         board.push(move)
         if ply >= 511:
             raise HTTPException(status_code=422, detail="Game is too long (maximum 512 plies).")
+    if not positions:
+        raise HTTPException(status_code=422, detail="Game has no moves.")
     return positions
+
+
+def make_row(payload: GameIn):
+    positions = parse_game(payload)
+    return {
+        "engine_name": payload.engine_name,
+        "engine_version": payload.engine_version,
+        "opponent": payload.opponent,
+        "result": payload.result,
+        "pgn": payload.pgn,
+        "source": payload.source,
+        "positions": positions,
+        "plies": len(positions),
+        "pgn_sha256": hashlib.sha256(payload.pgn.encode("utf-8")).hexdigest(),
+    }
+
+
+async def insert_rows(url: str, service_key: str, rows: list[dict]):
+    headers = {
+        "apikey": service_key,
+        "Authorization": f"Bearer {service_key}",
+        "Content-Type": "application/json",
+        "Prefer": "resolution=ignore-duplicates,return=representation",
+    }
+    async with httpx.AsyncClient(timeout=60.0) as client:
+        response = await client.post(
+            f"{url}/rest/v1/engine_games",
+            params={"on_conflict": "pgn_sha256"},
+            json=rows,
+            headers=headers,
+        )
+    if response.status_code not in (200, 201):
+        raise HTTPException(status_code=502, detail="Supabase rejected the game batch.")
+    return response.json()
 
 
 @app.get("/healthz")
@@ -79,35 +120,31 @@ async def ingest_game(payload: GameIn, authorization: str | None = Header(defaul
     if not url or not service_key or not ingest_token:
         raise HTTPException(status_code=503, detail="Learning storage is not configured yet.")
     require_ingest_token(authorization, ingest_token)
-
-    positions = parse_game(payload)
-    row = {
-        "engine_name": payload.engine_name,
-        "engine_version": payload.engine_version,
-        "opponent": payload.opponent,
-        "result": payload.result,
-        "pgn": payload.pgn,
-        "source": payload.source,
-        "positions": positions,
-        "plies": len(positions),
-    }
-    headers = {
-        "apikey": service_key,
-        "Authorization": f"Bearer {service_key}",
-        "Content-Type": "application/json",
-        "Prefer": "return=representation",
-    }
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        response = await client.post(
-            f"{url}/rest/v1/engine_games",
-            json=row,
-            headers=headers,
-        )
-    if response.status_code not in (200, 201):
-        raise HTTPException(status_code=502, detail="Supabase rejected the game record.")
-    records = response.json()
+    records = await insert_rows(url, service_key, [make_row(payload)])
     record_id = records[0].get("id") if records else None
-    return {"saved": True, "game_id": record_id, "positions_saved": len(positions)}
+    return {
+        "saved": bool(records),
+        "duplicate": not bool(records),
+        "game_id": record_id,
+        "positions_saved": len(records[0].get("positions", [])) if records else 0,
+    }
+
+
+@app.post("/v1/games/batch")
+async def ingest_games_batch(payload: GameBatchIn, authorization: str | None = Header(default=None)):
+    url, service_key, ingest_token = settings()
+    if not url or not service_key or not ingest_token:
+        raise HTTPException(status_code=503, detail="Learning storage is not configured yet.")
+    require_ingest_token(authorization, ingest_token)
+
+    rows = [make_row(game) for game in payload.games]
+    records = await insert_rows(url, service_key, rows)
+    return {
+        "received": len(rows),
+        "inserted": len(records),
+        "duplicates": len(rows) - len(records),
+        "positions_inserted": sum(row["plies"] for row in records),
+    }
 
 
 @app.get("/v1/training/dataset")
