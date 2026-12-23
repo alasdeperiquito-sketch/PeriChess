@@ -50,7 +50,7 @@ def main() -> int:
     ]
     try:
         perichess.configure({"Hash": args.hash_mb, "Threads": args.threads})
-        stockfish.configure({"Hash": args.hash_mb})
+        stockfish.configure({"Hash": args.hash_mb, "Threads": args.threads})
         for index in range(args.games):
             board = chess.Board()
             perichess_white = index % 2 == 0
