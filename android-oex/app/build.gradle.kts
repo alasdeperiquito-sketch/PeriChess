@@ -10,8 +10,8 @@ android {
         applicationId = "org.perichess.oex"
         minSdk = 24
         targetSdk = 28
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 10
+        versionName = "1.0.0"
     }
 
     packaging {
