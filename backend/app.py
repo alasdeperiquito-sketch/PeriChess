@@ -7,7 +7,7 @@ from typing import Literal
 import chess
 import chess.pgn
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="PeriChess Learning API", version="0.3.0")
