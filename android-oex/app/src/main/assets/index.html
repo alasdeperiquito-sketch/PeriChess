@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090b14">
+<title>PeriChess</title>
+<style>
+:root{color-scheme:dark;--bg:#090b14;--panel:#131827;--panel2:#1a2133;--line:#29334a;--text:#f2f5ff;--muted:#9ba8c4;--blue:#6c8cff;--purple:#a58bff;--green:#69ddb1}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% 0%,#20244b 0,transparent 42%),var(--bg);color:var(--text);font:15px system-ui,-apple-system,Segoe UI,sans-serif;padding:24px 16px 40px}
+main{max-width:760px;margin:auto}.top{display:flex;align-items:center;gap:12px;margin-bottom:26px}.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(135deg,#657eff,#a17cff);display:grid;place-items:center;font-size:27px;box-shadow:0 8px 28px #627bff44}.eyebrow{font-size:11px;letter-spacing:2px;color:var(--muted);font-weight:700}.brand{font-size:24px;font-weight:800;letter-spacing:-.7px}.tag{margin-left:auto;border:1px solid #3a4560;border-radius:99px;padding:6px 10px;color:#b9c5e1;font-size:11px}
+h1{font-size:28px;letter-spacing:-.8px;margin:0 0 7px}.sub{color:var(--muted);line-height:1.5;margin:0 0 22px}
+.panel{background:linear-gradient(145deg,#171e30,#111725);border:1px solid var(--line);border-radius:20px;padding:18px;margin:14px 0;box-shadow:0 14px 40px #0002}.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}.panel-title{font-size:16px;font-weight:750}.hint{font-size:12px;color:var(--muted)}
+.engines{display:grid;gap:10px}.engine{width:100%;text-align:left;border:1px solid var(--line);background:#101625;color:var(--text);border-radius:14px;padding:14px;display:flex;gap:12px;align-items:center}.engine.selected{border-color:var(--blue);background:linear-gradient(100deg,#26335b,#171e31);box-shadow:inset 0 0 0 1px #6c8cff33}.chip{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:#252d43;font-size:20px}.engine-copy{flex:1}.engine-name{font-weight:750}.engine-desc{font-size:12px;color:var(--muted);margin-top:3px}.status{font-size:10px;color:var(--green);font-weight:750;letter-spacing:.5px}
+.levels{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.level{border:1px solid var(--line);border-radius:12px;background:#101625;color:var(--muted);padding:11px 9px;font-weight:650}.level.selected{color:white;border-color:var(--purple);background:#302750}
+.action{width:100%;border:0;border-radius:14px;padding:15px;background:linear-gradient(100deg,#6385ff,#9a75ff);color:white;font-size:15px;font-weight:800;margin-top:12px}
+.notice{border:1px solid #3b4260;background:#171d30;border-radius:14px;padding:13px;color:#bdc8e3;font-size:12px;line-height:1.5;margin-top:14px}.notice strong{color:#fff}
+.footer{text-align:center;color:#687693;font-size:11px;margin-top:24px}
+@media(min-width:600px){.levels{grid-template-columns:repeat(4,minmax(0,1fr))}.engines{grid-template-columns:repeat(3,minmax(0,1fr))}.engine{display:block}.chip{margin-bottom:10px}.status{display:block;margin-top:9px}}
+</style>
+</head>
+<body><main>
+<header class="top"><div class="logo">♟</div><div><div class="eyebrow">MOTOR DE AJEDREZ</div><div class="brand">PeriChess</div></div><div class="tag">APP · 0.3</div></header>
+<h1>Tu biblioteca de motores</h1><p class="sub">Elige una generación de PeriChess y ajusta su nivel. Las versiones históricas se conservan como fueron publicadas.</p>
+<section class="panel"><div class="panel-head"><div class="panel-title">Versiones del motor</div><div class="hint">3 generaciones archivadas</div></div>
+<div class="engines" id="engines">
+<button class="engine" data-engine="0.3.0"><div class="chip">⚡</div><div class="engine-copy"><div class="engine-name">PeriChess 0.3.0</div><div class="engine-desc">Búsqueda iterativa + quiescence</div></div><div class="status">ÚLTIMA VERSIÓN</div></button>
+<button class="engine" data-engine="0.2.0"><div class="chip">◈</div><div class="engine-copy"><div class="engine-name">PeriChess 0.2.0</div><div class="engine-desc">Primer motor con juego legal</div></div><div class="status">ARCHIVO</div></button>
+<button class="engine" data-engine="0.1.0"><div class="chip">⌁</div><div class="engine-copy"><div class="engine-name">PeriChess 0.1.0</div><div class="engine-desc">Prototipo inicial UCI</div></div><div class="status">ARCHIVO</div></button>
+</div></section>
+<section class="panel"><div class="panel-head"><div class="panel-title">Dificultad</div><div class="hint" id="selectedLabel">Intermedio</div></div>
+<div class="levels" id="levels">
+<button class="level" data-level="Principiante">Principiante</button><button class="level" data-level="Fácil">Fácil</button><button class="level" data-level="Intermedio">Intermedio</button><button class="level" data-level="Difícil">Difícil</button><button class="level" data-level="Experto">Experto</button><button class="level" data-level="Maestro">Maestro</button><button class="level" data-level="Máxima">Máxima</button>
+</div>
+<button class="action" id="save">Guardar selección</button>
+<div class="notice"><strong>Archivo histórico:</strong> cada versión tiene su propio código fuente archivado. La selección y la dificultad se guardan en este dispositivo. La conexión de cada binario histórico al modo de partida y las batallas entre versiones es la siguiente fase de desarrollo.</div>
+</section>
+<div class="footer">PERICHESS · HECHO PARA JUGAR Y EXPERIMENTAR</div>
+</main>
+<script>
+let engine="0.3.0",difficulty="Intermedio";
+try{if(window.PeriChessNative){engine=PeriChessNative.getEngine();difficulty=PeriChessNative.getDifficulty();}}catch(e){}
+function render(){document.querySelectorAll(".engine").forEach(b=>b.classList.toggle("selected",b.dataset.engine===engine));document.querySelectorAll(".level").forEach(b=>b.classList.toggle("selected",b.dataset.level===difficulty));document.getElementById("selectedLabel").textContent=difficulty;}
+document.querySelectorAll(".engine").forEach(b=>b.addEventListener("click",()=>{engine=b.dataset.engine;render();}));
+document.querySelectorAll(".level").forEach(b=>b.addEventListener("click",()=>{difficulty=b.dataset.level;render();}));
+document.getElementById("save").addEventListener("click",()=>{try{if(window.PeriChessNative)PeriChessNative.saveSelection(engine,difficulty);}catch(e){}const b=document.getElementById("save");b.textContent="✓ Selección guardada";setTimeout(()=>b.textContent="Guardar selección",1600);});
+render();
+</script></body></html>
