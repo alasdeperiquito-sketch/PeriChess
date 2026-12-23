@@ -127,7 +127,7 @@ async def get_training_dataset(
         "Authorization": f"Bearer {service_key}",
     }
     params = {
-        "select": "id,result,positions,created_at",
+        "select": "id,result,engine_version,positions,created_at",
         "order": "created_at.asc",
         "limit": str(limit),
         "offset": str(offset),
