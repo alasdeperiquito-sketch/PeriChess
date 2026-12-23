@@ -1,9 +1,9 @@
 name: Build PeriChess Engine
 on:
   push:
-    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1 ]
+    branches: [ main, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2 ]
   pull_request:
-    branches: [ main, architecture-2.0 ]
+    branches: [ main, architecture-2.0, perichess-2.1 ]
   workflow_dispatch:
 
 concurrency:
@@ -14,7 +14,7 @@ permissions:
   contents: write
 
 env:
-  PERICHESS_VERSION: 2.1.0
+  PERICHESS_VERSION: 2.2.0
 
 jobs:
   build:
@@ -48,7 +48,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
           Copy-Item build/Release/perichess.exe dist/PeriChess-Engine/PeriChess.exe
           @"
-          PeriChess Engine 2.1.0
+          PeriChess Engine 2.2.0
           Standalone UCI chess engine. No graphical interface is included.
           Use PeriChess.exe from a UCI-compatible chess GUI or a Lichess bot bridge.
           "@ | Set-Content dist/PeriChess-Engine/README.txt

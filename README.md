@@ -1,10 +1,10 @@
 # PeriChess Engine
 
-## Engine 2.1.0 (development preview)
+## Engine 2.2.0 (development preview)
 
 PeriChess is an independently developed C++20 chess engine. This branch focuses on the engine only: legal move generation, UCI, search, evaluation, regression tests and offline training tools. It does not include a graphical interface.
 
-The 2.1.0 development preview builds on the 2.0 search and adds conservative null-move pruning, disabled in check and pawn-only endings. It retains persistent transposition tables, aspiration windows, Principal Variation Search, late-move reductions, shallow pruning, quiescence search, move ordering and repetition tracking. This is an incremental search improvement, not yet a bitboard rewrite or a multithreaded search. These are independent search techniques; they do not make PeriChess equivalent to Stockfish or prove a particular playing strength.
+The 2.2.0 development preview builds on 2.1. It improves tactical move ordering with MVV-LVA (most-valuable-victim, least-valuable-attacker), prioritizes promotions including promotion captures, and retains transposition-table ordering, killers, history heuristics, PVS, aspiration windows, LMR, null-move pruning and quiescence. The engine already uses minimax with alpha-beta pruning; this release improves which branches are examined first, rather than claiming to enumerate every legal continuation in under one second. These are independent search techniques; they do not make PeriChess equivalent to Stockfish or prove a particular playing strength.
 
 **Release status:** development preview. PeriChess has not yet passed a statistically meaningful strength test against Stockfish 13. Null-move pruning and all new search changes remain experimental pending tactical/endgame regression tests and equal-time matches. The Android package is a UCI/OEX engine provider, not a game interface. Passing build and smoke tests is necessary, but not sufficient, for a stable release.
 
