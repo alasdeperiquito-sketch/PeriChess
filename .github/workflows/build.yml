@@ -40,9 +40,9 @@ jobs:
         run: python tests/perft_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify UCI protocol and search
         run: python tests/uci_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
-      - name: Package Windows UCI engine
       - name: Verify NNUE loader and both perspectives
         run: python tests/nnue_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+      - name: Package Windows UCI engine
         if: runner.os == 'Windows'
         run: |
           New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
