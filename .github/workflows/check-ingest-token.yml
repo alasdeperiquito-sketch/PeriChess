@@ -1,0 +1,35 @@
+name: Check PeriChess ingest token
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-token:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify secret is present
+        env:
+          TOKEN: ${{ secrets.PERICHESS_INGEST_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::PERICHESS_INGEST_TOKEN is missing or empty in GitHub Actions secrets."
+            exit 1
+          fi
+          echo "GitHub Actions secret is present (value hidden)."
+
+      - name: Verify token against Render API
+        env:
+          TOKEN: ${{ secrets.PERICHESS_INGEST_TOKEN }}
+        run: |
+          set -euo pipefail
+          code=$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" \
+            --header "Authorization: Bearer ${TOKEN}" \
+            "https://perichess-learning-api.onrender.com/v1/training/dataset?limit=1&offset=0")
+          if [ "$code" != "200" ]; then
+            echo "::error::Render rejected the token (HTTP $code). Check that GitHub and Render use the same token."
+            exit 1
+          fi
+          echo "SUCCESS: GitHub secret matches Render INGEST_API_TOKEN. No dataset contents or token were printed."
