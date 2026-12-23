@@ -25,7 +25,11 @@ def wait_for(prefix, timeout=30):
 
 try:
     send("uci")
-    wait_for("uciok")
+    hello = wait_for("uciok")
+    if not any("option name Clear Hash type button" in line for line in hello):
+        raise RuntimeError("Clear Hash UCI option was not advertised")
+    send("setoption name Clear Hash")
+    send("ucinewgame")
     send("isready")
     wait_for("readyok")
     send("position startpos")
@@ -34,7 +38,7 @@ try:
     best = output[-1].split()
     if len(best) < 2 or best[1] == "0000":
         raise RuntimeError(f"Unexpected bestmove: {output[-1]}")
-    print("UCI handshake and depth-3 search: OK (" + best[1] + ")")
+    print("UCI handshake, Clear Hash, new-game reset and depth-3 search: OK (" + best[1] + ")")
 finally:
     try:
         send("quit")

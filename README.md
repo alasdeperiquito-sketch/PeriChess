@@ -1,12 +1,12 @@
 # PeriChess Engine
 
-## Engine 1.0.0 (experimental)
+## Engine 2.0.0 (development preview)
 
 PeriChess is an independently developed C++20 chess engine. This branch focuses on the engine only: legal move generation, UCI, search, evaluation, regression tests and offline training tools. It does not include a graphical interface.
 
-The 1.0.0 development generation includes iterative deepening, negamax alpha-beta with Principal Variation Search (PVS) at interior nodes, quiescence search, transposition-table bounds, move ordering, repetition tracking and a classical evaluator. PVS may reduce search work in well-ordered positions; it does not prove a particular playing strength.
+The 2.0.0 development preview adds a persistent transposition table across UCI searches, aspiration windows at the root, Principal Variation Search, conservative late-move reductions, shallow futility pruning, reverse-futility pruning, quiescence search, move ordering and repetition tracking. These are Stockfish-inspired search techniques implemented in an independent engine; they do not make PeriChess equivalent to Stockfish or prove a particular playing strength.
 
-**Release status:** experimental. PeriChess has not yet been validated in a statistically meaningful match against Stockfish 13. Passing build and smoke tests is necessary, but not sufficient, for a stable release.
+**Release status:** development preview. PeriChess has not yet passed a statistically meaningful strength test against Stockfish 13. The Android package is a UCI/OEX engine provider, not a game interface. Passing build and smoke tests is necessary, but not sufficient, for a stable release.
 
 ## Build
 
@@ -23,7 +23,7 @@ The executable is `build/perichess` (Linux/macOS) or `build/Release/perichess.ex
 
 - `Hash`: transposition table allocation in MiB (1–2048).
 - `UseNNUE`: enable the loaded PeriChess PCNNUE01 network.
-- `EvalFile`: path to a compatible `.nnue` file.
+- `EvalFile`: path to a compatible `.nnue` file.\n- `Clear Hash`: clear the persistent transposition table.
 
 Without a valid NNUE file, the engine uses its classical evaluator. NNUE inference is optional; the network weights must be trained separately and validated before use.
 
@@ -47,7 +47,7 @@ The repository includes a bounded Lichess standard-games CC0 import. The initial
 
 See [training/NNUE.md](training/NNUE.md). The trainer defaults to all completed games, including the Lichess CC0 corpus. A GitHub Actions workflow can train a candidate network and publish it as an artifact. Training is offline: it does not silently replace the live engine, Windows executable or Android OEX package. A candidate model must pass inference checks and playing-strength evaluation before promotion.
 
-The current network is a compact PeriChess-owned sparse-feature model, not Stockfish's HalfKP architecture. Its outcome-based labels are noisy and its inference accumulator is recomputed from the board. No comparable strength claim is made.
+The currently published network remains experimental and outcome-trained; it is not enabled by default. It is not Stockfish's HalfKP architecture, and its validation loss previously worsened during training. No strength claim is made.
 
 ## Lichess
 
