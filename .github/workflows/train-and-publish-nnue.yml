@@ -1,0 +1,70 @@
+name: Train and publish PeriChess NNUE
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the resulting NNUE to the private model store (only after reviewing its quality)"
+        required: true
+        type: boolean
+        default: false
+      model_version:
+        description: "Optional model label (leave blank for an automatic timestamp)"
+        required: false
+        type: string
+      epochs:
+        description: "Training epochs"
+        required: true
+        type: number
+        default: 20
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-nnue-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout PeriChess
+        uses: actions/checkout@v4
+        with:
+          ref: architecture-2.0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install trainer dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r training/requirements.txt
+
+      - name: Train NNUE
+        env:
+          PERICHESS_INGEST_TOKEN: ${{ secrets.PERICHESS_INGEST_TOKEN }}
+        run: |
+          ARGS=(--epochs "${{ inputs.epochs }}")
+          if [[ "${{ inputs.publish }}" == "true" ]]; then
+            ARGS+=(--publish)
+          fi
+          if [[ -n "${{ inputs.model_version }}" ]]; then
+            ARGS+=(--model-version "${{ inputs.model_version }}")
+          fi
+          python training/train_nnue.py "${ARGS[@]}"
+
+      - name: Upload trained model for review
+        if: always() && hashFiles('training/models/perichess-v1.nnue') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-NNUE-candidate
+          path: |
+            training/models/perichess-v1.nnue
+            training/models/perichess-v1.nnue.json
+          if-no-files-found: warn
+          retention-days: 30

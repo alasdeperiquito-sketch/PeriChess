@@ -7,7 +7,7 @@ from typing import Literal
 import chess
 import chess.pgn
 import httpx
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="PeriChess Learning API", version="0.3.0")
@@ -179,3 +179,169 @@ async def get_training_dataset(
         raise HTTPException(status_code=502, detail="Supabase could not provide the training dataset.")
     games = response.json()
     return {"games": games, "limit": limit, "offset": offset, "returned": len(games)}
+
+
+# Private NNUE model distribution. Models are immutable and the manifest is
+# switched only after the versioned model object has been uploaded successfully.
+NNUE_BUCKET = "perichess-nnue"
+NNUE_MODEL_BYTES = 205084
+
+
+async def storage_request(method: str, url: str, service_key: str, **kwargs):
+    headers = kwargs.pop("headers", {})
+    headers.update({
+        "apikey": service_key,
+        "Authorization": f"Bearer {service_key}",
+    })
+    async with httpx.AsyncClient(timeout=90.0) as client:
+        response = await client.request(method, url, headers=headers, **kwargs)
+    return response
+
+
+async def ensure_nnue_bucket(url: str, service_key: str):
+    response = await storage_request(
+        "POST",
+        f"{url}/storage/v1/bucket",
+        service_key,
+        json={"id": NNUE_BUCKET, "name": NNUE_BUCKET, "public": False},
+    )
+    if response.status_code not in (200, 201, 409):
+        raise HTTPException(status_code=502, detail="Could not prepare private NNUE storage.")
+
+
+def validate_nnue(data: bytes):
+    import math
+    import struct
+
+    if len(data) != NNUE_MODEL_BYTES:
+        raise HTTPException(status_code=422, detail="NNUE file has an unexpected size.")
+    try:
+        magic, version, features, accumulator, hidden = struct.unpack("<8sIIII", data[:24])
+    except struct.error as exc:
+        raise HTTPException(status_code=422, detail="NNUE header is invalid.") from exc
+    if (magic, version, features, accumulator, hidden) != (b"PCNNUE01", 1, 768, 64, 32):
+        raise HTTPException(status_code=422, detail="NNUE format or architecture is unsupported.")
+    values = struct.unpack("<" + "f" * ((len(data) - 24) // 4), data[24:])
+    if not all(math.isfinite(value) for value in values):
+        raise HTTPException(status_code=422, detail="NNUE contains non-finite weights.")
+
+
+@app.post("/v1/nnue/publish")
+async def publish_nnue(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    model_version: str = Header(alias="X-Model-Version"),
+):
+    """Publish a validated PCNNUE01 file; the ingest token is never exposed to clients."""
+    import hashlib
+    import re
+
+    url, service_key, ingest_token = settings()
+    if not url or not service_key or not ingest_token:
+        raise HTTPException(status_code=503, detail="NNUE storage is not configured.")
+    require_ingest_token(authorization, ingest_token)
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", model_version):
+        raise HTTPException(status_code=422, detail="Invalid model version.")
+    data = await request.body()
+    validate_nnue(data)
+    digest = hashlib.sha256(data).hexdigest()
+    object_path = f"models/{digest}.nnue"
+    await ensure_nnue_bucket(url, service_key)
+
+    uploaded = await storage_request(
+        "POST",
+        f"{url}/storage/v1/object/{NNUE_BUCKET}/{object_path}",
+        service_key,
+        content=data,
+        headers={"Content-Type": "application/octet-stream", "x-upsert": "false"},
+    )
+    if uploaded.status_code not in (200, 201):
+        raise HTTPException(status_code=502, detail="Supabase could not store the NNUE model.")
+
+    manifest = {
+        "name": "PeriChess NNUE",
+        "version": model_version,
+        "format": "PCNNUE01",
+        "sha256": digest,
+        "size_bytes": len(data),
+        "object": object_path,
+    }
+    manifest_response = await storage_request(
+        "POST",
+        f"{url}/storage/v1/object/{NNUE_BUCKET}/latest.json",
+        service_key,
+        content=__import__("json").dumps(manifest).encode("utf-8"),
+        headers={"Content-Type": "application/json", "x-upsert": "true"},
+    )
+    if manifest_response.status_code not in (200, 201):
+        raise HTTPException(status_code=502, detail="Model uploaded but latest manifest could not be updated.")
+    return {"published": True, "version": model_version, "sha256": digest, "size_bytes": len(data)}
+
+
+@app.get("/v1/nnue/latest")
+async def latest_nnue():
+    url, service_key, _ = settings()
+    if not url or not service_key:
+        raise HTTPException(status_code=503, detail="NNUE storage is not configured.")
+    response = await storage_request(
+        "GET", f"{url}/storage/v1/object/{NNUE_BUCKET}/latest.json", service_key
+    )
+    if response.status_code == 404:
+        raise HTTPException(status_code=404, detail="No NNUE model has been published yet.")
+    if response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Could not read the NNUE manifest.")
+    try:
+        manifest = response.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail="NNUE manifest is invalid.") from exc
+    return {
+        "name": manifest.get("name"),
+        "version": manifest.get("version"),
+        "format": manifest.get("format"),
+        "sha256": manifest.get("sha256"),
+        "size_bytes": manifest.get("size_bytes"),
+        "download_url": "/v1/nnue/download",
+    }
+
+
+@app.get("/v1/nnue/download")
+async def download_latest_nnue():
+    from fastapi.responses import Response
+
+    url, service_key, _ = settings()
+    if not url or not service_key:
+        raise HTTPException(status_code=503, detail="NNUE storage is not configured.")
+    async with httpx.AsyncClient(timeout=90.0) as client:
+        headers = {"apikey": service_key, "Authorization": f"Bearer {service_key}"}
+        manifest_response = await client.get(
+            f"{url}/storage/v1/object/{NNUE_BUCKET}/latest.json", headers=headers
+        )
+        if manifest_response.status_code == 404:
+            raise HTTPException(status_code=404, detail="No NNUE model has been published yet.")
+        if manifest_response.status_code != 200:
+            raise HTTPException(status_code=502, detail="Could not read the NNUE manifest.")
+        manifest = manifest_response.json()
+        object_path = manifest.get("object", "")
+        digest = manifest.get("sha256", "")
+        if not object_path.startswith("models/") or not object_path.endswith(".nnue") or len(digest) != 64:
+            raise HTTPException(status_code=502, detail="NNUE manifest failed validation.")
+        model_response = await client.get(
+            f"{url}/storage/v1/object/{NNUE_BUCKET}/{object_path}", headers=headers
+        )
+    if model_response.status_code != 200:
+        raise HTTPException(status_code=502, detail="Could not retrieve the published NNUE model.")
+    import hashlib
+    data = model_response.content
+    if hashlib.sha256(data).hexdigest() != digest:
+        raise HTTPException(status_code=502, detail="Stored NNUE checksum does not match the manifest.")
+    validate_nnue(data)
+    return Response(
+        content=data,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": 'attachment; filename="PeriChess-latest.nnue"',
+            "X-Model-Version": str(manifest.get("version", "unknown")),
+            "X-Model-SHA256": digest,
+            "Cache-Control": "no-store",
+        },
+    )

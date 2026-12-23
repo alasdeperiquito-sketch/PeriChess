@@ -194,6 +194,8 @@ def main() -> int:
     parser.add_argument("--min-positions", type=int, default=500)
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--output", type=Path, default=Path("training/models/perichess-v1.nnue"))
+    parser.add_argument("--publish", action="store_true", help="Publish the trained NNUE to the PeriChess API after validation")
+    parser.add_argument("--model-version", default=None, help="Optional published model version label")
     args = parser.parse_args()
 
     if args.epochs < 1 or args.batch_size < 1 or args.min_games < 2 or args.min_positions < 1:
@@ -291,12 +293,33 @@ def main() -> int:
         "best_validation_mse": best_validation_loss,
         "seed": args.seed,
         "trained_at": datetime.now(timezone.utc).isoformat(),
-        "warning": "Experimental outcome-trained evaluator. Validate in self-play before use; not yet integrated into the C++ engine.",
+        "warning": "Experimental outcome-trained evaluator. Validate in self-play before selecting it in Chessis.",
     }
     save_nnue(model, args.output, metadata)
     print(f"Saved experimental weights: {args.output}")
     print(f"Saved metadata: {args.output}.json")
-    print("Weights are not installed into PeriChess automatically. Run strength and regression tests before deployment.")
+    if args.publish:
+        version = args.model_version or datetime.now(timezone.utc).strftime("nnue-%Y%m%d-%H%M%S")
+        publish_request = urllib.request.Request(
+            args.api.rstrip("/") + "/v1/nnue/publish",
+            data=args.output.read_bytes(),
+            headers={
+                "Authorization": "Bearer " + token,
+                "Content-Type": "application/octet-stream",
+                "X-Model-Version": version,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(publish_request, timeout=120) as response:
+                publication = json.loads(response.read().decode("utf-8"))
+            print(f"Published NNUE {publication.get('version')} sha256={publication.get('sha256')}")
+        except (urllib.error.HTTPError, urllib.error.URLError) as exc:
+            detail = exc.read().decode("utf-8", errors="replace") if isinstance(exc, urllib.error.HTTPError) else str(exc)
+            print(f"NNUE publication failed: {detail}", file=sys.stderr)
+            return 4
+    else:
+        print("Model was not published. Use --publish only after reviewing validation and match results.")
     return 0
 
 
