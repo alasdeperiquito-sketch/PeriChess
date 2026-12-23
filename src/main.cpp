@@ -509,7 +509,7 @@ int main(int argc,char**argv){
    const size_t workerHashMB=std::max<size_t>(1,hashMB/(size_t)workers);
    const uint64_t perWorkerNodes=nodeLimit?std::max<uint64_t>(1,nodeLimit/(uint64_t)workers):0;
    std::vector<std::thread> helpers;helpers.reserve((size_t)workers-1);
-   for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){std::vector<TTEntry> localTT;Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior);helper.started=std::chrono::steady_clock::now();auto seeds=legal(snapshot);Move seed=seeds[(size_t)i%seeds.size()];(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed);});}
+   for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){std::vector<TTEntry> localTT;Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior);helper.started=std::chrono::steady_clock::now();auto seeds=legal(snapshot);Move seed=seeds.empty()?Move{}:seeds[(size_t)i%seeds.size()];(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed);});}
    Searcher primary(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
    stopSearch.store(true);for(auto&h:helpers)if(h.joinable())h.join();
    std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;
