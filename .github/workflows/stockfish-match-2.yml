@@ -78,5 +78,6 @@ jobs:
           path: |
             perichess/artifacts/perichess-4.2-vs-stockfish13.pgn
             perichess/artifacts/match-summary-4.2.json
+            perichess/artifacts/blunder-analysis-4.2.json
           if-no-files-found: error
           retention-days: 30
