@@ -401,10 +401,10 @@ struct Searcher{
   }
   return best;
  }
- Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite,bool report=true){
+ Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite,bool report=true,Move preferredRoot={}){
   auto root=legal(p);
   if(root.empty())return{};
-  rootBest=root[0];
+  rootBest=preferredRoot.from>=0?preferredRoot:root[0];
   std::vector<std::pair<Move,int>> rootThreats;
   rootThreats.reserve(root.size());
   for(const Move& m:root)rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});
@@ -509,7 +509,7 @@ int main(int argc,char**argv){
    const size_t workerHashMB=std::max<size_t>(1,hashMB/(size_t)workers);
    const uint64_t perWorkerNodes=nodeLimit?std::max<uint64_t>(1,nodeLimit/(uint64_t)workers):0;
    std::vector<std::thread> helpers;helpers.reserve((size_t)workers-1);
-   for(int i=1;i<workers;++i){helpers.emplace_back([&](){std::vector<TTEntry> localTT;Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior);helper.started=std::chrono::steady_clock::now();(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false);});}
+   for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){std::vector<TTEntry> localTT;Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior);helper.started=std::chrono::steady_clock::now();auto seeds=legal(snapshot);Move seed=seeds[(size_t)i%seeds.size()];(void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed);});}
    Searcher primary(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
    stopSearch.store(true);for(auto&h:helpers)if(h.joinable())h.join();
    std::lock_guard<std::mutex>g(outputMutex);std::cout<<"bestmove "<<(m.from<0?"0000":uciMove(m))<<std::endl;
