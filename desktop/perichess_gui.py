@@ -66,7 +66,7 @@ class PeriChessApp:
      subprocess.Popen([path,"/SILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-"],close_fds=True)
      self.root.after(0,self.close)
     except Exception as e:
-     self.root.after(0,lambda:messagebox.showerror("Actualización",f"No se pudo instalar automáticamente.\n{e}"))
+     err=str(e); self.root.after(0,lambda:messagebox.showerror("Actualización",f"No se pudo instalar automáticamente.\n{err}"))
    threading.Thread(target=install,daemon=True).start()
  def _style(self):
   s=ttk.Style(); s.theme_use("clam"); s.configure("TCombobox",fieldbackground=PANEL2,background=PANEL2,foreground=TEXT,arrowcolor=TEXT); s.map("TCombobox",fieldbackground=[("readonly",PANEL2)],foreground=[("readonly",TEXT)])
