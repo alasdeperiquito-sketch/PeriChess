@@ -40,7 +40,7 @@
       "version": "2.2.0",
       "source": "src/main.cpp",
       "status": "experimental",
-      "description": "Adds conservative null-move pruning with check and pawn-only endgame guards. Development preview; not benchmarked against Stockfish 13."
+      "description": "Improves tactical move ordering with MVV-LVA and promotion-aware capture ordering. Retains alpha-beta, PVS, iterative deepening, null-move pruning, LMR and quiescence. Development preview; not yet benchmarked against Stockfish 13."
     }
   ],
   "difficultyProfiles": [
