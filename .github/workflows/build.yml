@@ -46,7 +46,11 @@ jobs:
         shell: pwsh
       - name: Package Windows desktop app
         if: runner.os == 'Windows'
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name PeriChess --add-data "desktop/version.txt;." --add-binary "build/Release/perichess.exe;." desktop/perichess_gui.py
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name PeriChess --add-data "desktop/version.txt;." --add-binary "build/Release/perichess.exe;." desktop/perichess_gui.py
+      - name: Package portable Windows folder
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/PeriChess -DestinationPath dist/PeriChess-Portable.zip -Force
+        shell: pwsh
       - name: Install Inno Setup
         if: runner.os == 'Windows'
         run: choco install innosetup --yes --no-progress
@@ -67,7 +71,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: PeriChess-Portable
-          path: dist/PeriChess.exe
+          path: dist/PeriChess-Portable.zip
           if-no-files-found: error
           retention-days: 30
       - name: Publish update release
