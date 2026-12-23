@@ -1,6 +1,6 @@
 # PeriChess Engine
 
-## PeriChess 4.3.0 — experimental tactical-defense branch
+## PeriChess 5.0 — quad-core and bitboard development
 
 PeriChess is an independently developed C++20 UCI/OEX chess engine. This repository focuses on the engine, search, evaluation, regression tests and offline training tools; it does not include a chess GUI.
 
@@ -12,7 +12,7 @@ The engine already uses a minimax/negamax search tree with alpha-beta pruning. P
 
 The classical evaluator now blends middlegame and endgame scores using material phase. It includes material, piece centrality/activity, pawn advancement, passed-pawn bonuses, doubled and isolated pawn penalties, bishop-pair bonuses, rook open/semi-open file bonuses, seventh-rank rook activity and a basic king-shelter/king-centralization blend. An optional PCNNUE01 evaluator can still be loaded, but the currently trained outcome-labelled network remains experimental and is not enabled by default.
 
-These are meaningful improvements, not a claim of Stockfish-equivalent strength. The engine is still based on a 0x88 board representation and single-threaded search; a modern bitboard move generator, incremental NNUE accumulator, SIMD inference, parallel search and much stronger teacher-labelled training remain major future milestones.
+These are meaningful improvements, not a claim of Stockfish-equivalent strength. PeriChess 5.0 now maintains incremental 64-bit piece bitboards alongside its mailbox position, uses precomputed Magic Bitboard lookup tables for rook/bishop attacks, and generates slider plus knight/king moves from bitboard attack sets. Pawn move generation and parts of position handling still use the 0x88 mailbox representation; this is a staged hybrid migration.
 
 ### Opponent intelligence and king safety
 
@@ -26,7 +26,7 @@ python tests/tactical_exposure_regression.py build/perichess`.
 
 ## PeriChess 5.0 development
 
-The new `perichess-5.0-quadcore` branch starts the next-generation engine work. Its architecture and acceptance gates are documented in [docs/PERICHESS_5_0_ARCHITECTURE.md](docs/PERICHESS_5_0_ARCHITECTURE.md). The design targets four cooperating workers, a central coordinator, bitboards, magic-bitboard move generation, improved transposition-table behavior, stronger move ordering, Lazy SMP, incremental evaluation and deeper tactical defense. **These are planned milestones, not implemented features yet.** The 4.3 code remains the baseline until each stage passes correctness, race-safety, UCI/OEX and controlled-match tests.
+The `perichess-5.0-quadcore` branch is the active 5.0 implementation. Completed in this step: incremental per-piece bitboards; generated rook/bishop Magic Bitboard tables using precomputed multipliers; bitboard attack detection; bitboard move generation for sliders, knights and kings; and exhaustive magic-table plus start-position perft regression tests. The branch also contains an initial Lazy-SMP-style parallel search from step 1, but its workers are still similar searches rather than four specialist agents. Remaining work includes deeper tactical improvements, stronger shared search coordination, TT optimization and a fuller bitboard migration. All changes remain subject to CI and OEX verification.
 
 ## Build
 
@@ -72,7 +72,7 @@ Do not blindly add duplicates or treat every position as an equally good target.
 
 ## Android
 
-The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.3.0 uses versionCode 43.
+The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 5.0.0 uses versionCode 50.
 
 ## Benchmark status
 
@@ -83,4 +83,4 @@ A 100-game, color-balanced Stockfish 13 validation is configured at equal 2-seco
 
 The branch perichess-4.0-complete-roadmap integrates SEE-aware move ordering, attacked-destination safety ordering, passed-pawn king-distance terms in endgames, and an optional weighted opening-book interface. The opening book is optional and disabled by default; see docs/OPENING_BOOK.md for its format. See docs/PERI_CHESS_4_ROADMAP.md for a clear implemented-versus-pending checklist and docs/OPENING_BOOK.md for the book format.
 
-Important: the branch is still based on the 0x88 board and single-threaded search. Bitboards, parallel search, a full tactical-motif detector, tablebase integration, and Stockfish teacher-labelled NNUE training are not yet complete. The engine must pass CI and controlled matches before any strength claim or release.
+Important: PeriChess 5.0 is a development branch. The current representation is hybrid (bitboards plus mailbox), and parallel search is an early Lazy SMP implementation. A specialist-worker coordinator, complete bitboard conversion, tablebase integration, and validated Stockfish teacher-labelled NNUE training are not yet complete. The engine must pass CI and controlled matches before any strength claim or release.
