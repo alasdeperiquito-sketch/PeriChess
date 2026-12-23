@@ -1,6 +1,6 @@
 # PeriChess Engine
 
-## PeriChess 4.2.0 — experimental tactical-strength branch
+## PeriChess 4.3.0 — experimental tactical-defense branch
 
 PeriChess is an independently developed C++20 UCI/OEX chess engine. This repository focuses on the engine, search, evaluation, regression tests and offline training tools; it does not include a chess GUI.
 
@@ -16,11 +16,12 @@ These are meaningful improvements, not a claim of Stockfish-equivalent strength.
 
 ### Opponent intelligence and king safety
 
-PeriChess 4.1 added a tactical opponent-forecast pass for root candidates. It checks the opponent's legal immediate replies for profitable captures, checking moves that become mate, and newly exposed undefended pieces (including discovered attacks and fork-like threats). The forecast prioritizes safer candidates and adds a first-iteration safety correction; deeper alpha-beta search remains responsible for validating the move. PeriChess 4.2 also uses static-exchange evaluation (SEE) to demote materially losing captures in move ordering without pruning them, and reports NPS in standard UCI `info` lines.
+PeriChess 4.1 added a tactical opponent-forecast pass for root candidates. It checks the opponent's legal immediate replies for profitable captures, checking moves that become mate, and newly exposed undefended pieces (including discovered attacks and fork-like threats). The forecast prioritizes safer candidates and adds a first-iteration safety correction; deeper alpha-beta search remains responsible for validating the move. PeriChess 4.2 also uses static-exchange evaluation (SEE) to demote materially losing captures in move ordering without pruning them, and reports NPS in standard UCI `info` lines. PeriChess 4.3 applies the opponent-reply threat penalty at every root search depth (rather than only depth one), and checks for all loose pieces after a reply, not only newly attacked pieces. This specifically targets the recurring rook-loss pattern seen in the 4.2 test games. It is a soft tactical correction, not a guarantee of avoiding every blunder.
 
 The evaluator (including when experimental NNUE is enabled) also applies a king-safety term for attacked escape squares, missing pawn shelter, open files facing enemy rooks/queens and nearby enemy heavy pieces. This is a tactical forecast of concrete board threats, not a claim that the engine can know an opponent's hidden long-term intentions.
 
-Regression checks: `python tests/opponent_threat_smoke.py build/perichess`.
+Regression checks: `python tests/opponent_threat_smoke.py build/perichess
+python tests/tactical_exposure_regression.py build/perichess`.
 
 ## Build
 
@@ -66,7 +67,7 @@ Do not blindly add duplicates or treat every position as an equally good target.
 
 ## Android
 
-The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.2.0 uses versionCode 42.
+The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.3.0 uses versionCode 43.
 
 ## Benchmark status
 
