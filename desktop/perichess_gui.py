@@ -1,7 +1,13 @@
-import os, queue, subprocess, sys, threading
+import os, queue, subprocess, sys, threading, json, urllib.request, tempfile
 import tkinter as tk
 from tkinter import messagebox, ttk
 import chess
+def app_version():
+ try:
+  root=getattr(sys,"_MEIPASS",os.path.dirname(os.path.abspath(__file__)))
+  with open(os.path.join(root,"version.txt"),encoding="utf-8") as f:return f.read().strip()
+ except Exception:return "0.4.0"
+APP_VERSION=app_version()
 BG="#10131b"; PANEL="#191f2b"; PANEL2="#222a38"; ACCENT="#9b8cff"; TEXT="#f3f4fb"; MUTED="#aab2c5"; LIGHT="#e8e1d2"; DARK="#789078"; HIGHLIGHT="#e9c85b"; DOT="#273c32"
 PIECES={chess.WHITE:{chess.KING:"♔",chess.QUEEN:"♕",chess.ROOK:"♖",chess.BISHOP:"♗",chess.KNIGHT:"♘",chess.PAWN:"♙"},chess.BLACK:{chess.KING:"♚",chess.QUEEN:"♛",chess.ROOK:"♜",chess.BISHOP:"♝",chess.KNIGHT:"♞",chess.PAWN:"♟"}}
 NAMES={chess.KING:"rey",chess.QUEEN:"dama",chess.ROOK:"torre",chess.BISHOP:"alfil",chess.KNIGHT:"caballo",chess.PAWN:"peón"}
@@ -28,7 +34,40 @@ class PeriChessApp:
  def __init__(self,root):
   self.root=root; root.title("PeriChess"); root.geometry("1120x790"); root.minsize(940,700); root.configure(bg=BG)
   self.board=chess.Board(); self.selected=None; self.last_move=None; self.busy=False; self.engine=None; self.log=None; self.log_path=None; self.events=queue.Queue(); self.depth=tk.IntVar(value=4); self.buttons={}
-  self._style(); self._ui(); self._start_engine(); root.after(100,self._poll); root.protocol("WM_DELETE_WINDOW",self.close)
+  self._style(); self._ui(); self._start_engine(); root.after(100,self._poll); root.after(1800,self.check_updates); root.protocol("WM_DELETE_WINDOW",self.close)
+ def check_updates(self):
+  def worker():
+   try:
+    req=urllib.request.Request("https://api.github.com/repos/alasdeperiquito-sketch/PeriChess/releases/latest",headers={"User-Agent":"PeriChess-Updater","Accept":"application/vnd.github+json"})
+    with urllib.request.urlopen(req,timeout=6) as response: release=json.loads(response.read().decode("utf-8"))
+    tag=release.get("tag_name","").lstrip("v")
+    def numbers(v):
+     import re
+     return tuple(int(x) for x in re.findall(r"\d+",v)[:3])
+    if not tag or numbers(tag)<=numbers(APP_VERSION):return
+    asset=next((a for a in release.get("assets",[]) if a.get("name")=="PeriChess-Setup.exe"),None)
+    if not asset:return
+    self.root.after(0,lambda:self.offer_update(tag,asset["browser_download_url"]))
+   except Exception:
+    pass
+  threading.Thread(target=worker,daemon=True).start()
+ def offer_update(self,version,url):
+  if messagebox.askyesno("Actualización disponible",f"Hay una nueva versión de PeriChess ({version}).\n\n¿Quieres descargarla e instalarla ahora?"):
+   self.status.config(text="Descargando actualización…",fg=ACCENT)
+   def install():
+    try:
+     path=os.path.join(tempfile.gettempdir(),"PeriChess-Setup-update.exe")
+     req=urllib.request.Request(url,headers={"User-Agent":"PeriChess-Updater"})
+     with urllib.request.urlopen(req,timeout=60) as response,open(path,"wb") as out:
+      while True:
+       chunk=response.read(1024*256)
+       if not chunk:break
+       out.write(chunk)
+     subprocess.Popen([path,"/SILENT","/SUPPRESSMSGBOXES","/NORESTART","/SP-"],close_fds=True)
+     self.root.after(0,self.close)
+    except Exception as e:
+     self.root.after(0,lambda:messagebox.showerror("Actualización",f"No se pudo instalar automáticamente.\n{e}"))
+   threading.Thread(target=install,daemon=True).start()
  def _style(self):
   s=ttk.Style(); s.theme_use("clam"); s.configure("TCombobox",fieldbackground=PANEL2,background=PANEL2,foreground=TEXT,arrowcolor=TEXT); s.map("TCombobox",fieldbackground=[("readonly",PANEL2)],foreground=[("readonly",TEXT)])
   s.configure("TButton",background=PANEL2,foreground=TEXT,borderwidth=0,padding=(12,8),font=("Segoe UI",9,"bold")); s.map("TButton",background=[("active","#343d50")])
