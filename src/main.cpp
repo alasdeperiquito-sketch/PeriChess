@@ -86,7 +86,7 @@ NNUE network;bool useNNUE=false;
 int evaluate(const Position&p){
  if(useNNUE&&network.loaded)return network.eval(p);
  int mg=0,eg=0,phase=0;
- int pawns[2][8]{},bishops[2]{},rooks[2]{},rooksOnFile[2][8]{},queens[2]{};
+ int pawns[2][8]{},bishops[2]{},rooksOnFile[2][8]{};
  int king[2]={-1,-1};
  auto sideIndex=[](int c){return c==1?0:1;};
  for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){
@@ -95,8 +95,8 @@ int evaluate(const Position&p){
   mg+=c*v;eg+=c*v;
   if(t=='p')++pawns[si][f];
   if(t=='b')++bishops[si];
-  if(t=='r'){++rooks[si];++rooksOnFile[si][f];}
-  if(t=='q')++queens[si];
+  if(t=='r')++rooksOnFile[si][f];
+  
   if(t=='k')king[si]=s;
   int center=14-(std::abs(2*f-7)+std::abs(2*r-7));
   if(t=='p'){
