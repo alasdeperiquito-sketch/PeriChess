@@ -49,6 +49,8 @@ class PeriChessApp:
         self.selected = None
         self.busy = False
         self.engine = None
+        self.engine_log = None
+        self.engine_log_path = None
         self.events = queue.Queue()
         self.depth = tk.IntVar(value=4)
         self.buttons = {}
@@ -121,27 +123,48 @@ class PeriChessApp:
     def _start_engine(self):
         try:
             path = engine_path()
+            log_dir = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "PeriChess")
+            os.makedirs(log_dir, exist_ok=True)
+            self.engine_log_path = os.path.join(log_dir, "engine.log")
+            self.engine_log = open(self.engine_log_path, "a", encoding="utf-8")
             self.engine = subprocess.Popen(
                 [path], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL, text=True, bufsize=1
+                stderr=self.engine_log, text=True, bufsize=1,
+                cwd=os.path.dirname(path),
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)
             )
             self.engine.stdin.write("uci\n")
             self.engine.stdin.flush()
             while True:
                 line = self.engine.stdout.readline()
                 if not line:
-                    raise RuntimeError("El motor terminó durante el inicio.")
+                    raise RuntimeError(self._engine_failure("El motor terminó durante el inicio."))
                 if line.strip() == "uciok":
                     break
             self.engine.stdin.write("isready\n")
             self.engine.stdin.flush()
             while self.engine.stdout.readline().strip() != "readyok":
                 if self.engine.poll() is not None:
-                    raise RuntimeError("El motor no pudo inicializarse.")
+                    raise RuntimeError(self._engine_failure("El motor no pudo inicializarse."))
             self.status.config(text="Motor listo", fg="#77d69b")
+            return True
         except Exception as exc:
             self.status.config(text="Error al iniciar el motor", fg="#ff8585")
             messagebox.showerror("PeriChess", str(exc))
+            return False
+
+    def _engine_failure(self, reason):
+        code = self.engine.poll() if self.engine else "no iniciado"
+        details = ""
+        try:
+            if self.engine_log:
+                self.engine_log.flush()
+            if self.engine_log_path and os.path.exists(self.engine_log_path):
+                with open(self.engine_log_path, "r", encoding="utf-8", errors="replace") as log:
+                    details = log.read()[-2500:].strip()
+        except OSError:
+            pass
+        return f"{reason} (código de salida: {code}).\nRegistro: {self.engine_log_path}\n{details}"
 
     def _refresh(self):
         for square, btn in self.buttons.items():
@@ -192,8 +215,12 @@ class PeriChessApp:
 
     def _engine_move(self):
         if not self.engine or self.engine.poll() is not None:
-            self.status.config(text="Motor no disponible", fg="#ff8585")
-            return
+            self.status.config(text="Reiniciando motor…", fg=ACCENT)
+            if not self._start_engine() or not self.engine or self.engine.poll() is not None:
+                self.status.config(text="Motor no disponible", fg="#ff8585")
+                messagebox.showerror("PeriChess", self._engine_failure(
+                    "No se pudo iniciar el motor."))
+                return
         self.busy = True
         self.status.config(text="PeriChess está pensando…", fg=ACCENT)
         fen = self.board.fen()
@@ -208,7 +235,7 @@ class PeriChessApp:
                 while True:
                     line = self.engine.stdout.readline()
                     if not line:
-                        raise RuntimeError("El motor dejó de responder.")
+                        raise RuntimeError(self._engine_failure("El motor dejó de responder."))
                     if line.startswith("bestmove "):
                         best = line.split()[1]
                         break
@@ -267,6 +294,11 @@ class PeriChessApp:
         except Exception:
             if self.engine:
                 self.engine.kill()
+        if self.engine_log:
+            try:
+                self.engine_log.close()
+            except Exception:
+                pass
         self.root.destroy()
 
 
