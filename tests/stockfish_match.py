@@ -65,7 +65,7 @@ def main() -> int:
             game.headers["Round"] = str(index + 1)
             game.headers["OpeningSeed"] = " ".join(opening)
             game.headers["White"] = "PeriChess 4.2.0" if perichess_white else "Stockfish 13"
-            game.headers["Black"] = "Stockfish 13" if perichess_white else "PeriChess 3.0.0"
+            game.headers["Black"] = "Stockfish 13" if perichess_white else "PeriChess 4.2.0"
             game.headers["TimeControl"] = f"{args.move_time:g}s/move"
             game.headers["Termination"] = "normal"
             node = game
