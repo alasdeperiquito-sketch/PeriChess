@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:label="PeriChess Engine"
+        android:supportsRtl="true">
+
+        <activity
+            android:name=".OexDiscoveryActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="intent.chess.provider.ENGINE" />
+            </intent-filter>
+            <meta-data
+                android:name="chess.provider.engine.authority"
+                android:value="org.perichess.oex.EngineProvider" />
+        </activity>
+
+        <provider
+            android:name=".EngineProvider"
+            android:authorities="org.perichess.oex.EngineProvider"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>
