@@ -1,0 +1,44 @@
+name: Import Lichess CC0 games
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_games:
+        description: "Number of completed standard games to import (1000 first, up to 10000)"
+        required: true
+        default: "1000"
+        type: choice
+        options:
+          - "1000"
+          - "2500"
+          - "5000"
+          - "10000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-lichess-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install importer dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "python-chess==1.999" "datasets==3.3.2"
+      - name: Import Lichess CC0 games
+        env:
+          PERICHESS_INGEST_TOKEN: ${{ secrets.PERICHESS_INGEST_TOKEN }}
+        run: |
+          python training/import_lichess_cc0.py --max-games "${{ inputs.max_games }}" --batch-size 25
