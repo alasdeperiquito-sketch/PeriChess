@@ -24,7 +24,7 @@ py -m pip install -r training/upload_requirements.txt
 py training/watch_games.py .\\PeriChessGames
 ```
 
-Keep that terminal open. Every 10 seconds it checks for stable `.pgn` files, uploads completed games, and records their SHA-256 hashes in `.perichess_uploaded.json` so the same file is not uploaded again. Stop it with Ctrl+C. Only put games played by PeriChess 0.4.0 in this folder; the watcher labels them as that engine version. Chessis must still export or save the PGN into this folder—the UCI protocol itself does not provide the final result to the engine.
+Keep that terminal open. Every 10 seconds it checks for stable `.pgn` files, uploads completed games, and records their SHA-256 hashes in `.perichess_uploaded.json` so the same file is not uploaded again. Stop it with Ctrl+C. The watcher labels uploaded games with the selected engine version (default 1.0.0); only use that label for games actually played by that version. Chessis must still export or save the PGN into this folder—the UCI protocol itself does not provide the final result to the engine.
 
 To upload one file manually instead, use `training/upload_game.py` as described below.
 
@@ -39,7 +39,7 @@ py training/upload_game.py .\\partida.pgn --opponent Chessis
 
 The uploader prompts for Render's `INGEST_API_TOKEN` and posts the game to `/v1/games`. The API validates the PGN, extracts each position and stores the game and positions in Supabase. It never exposes the Supabase service-role key. A 401 means the entered token does not exactly match the Render environment variable.
 
-The trainer reads the authenticated dataset endpoint. Its default filter is now `0.4.0`; pass `--engine-version all` to include all recorded versions.
+The trainer reads the authenticated dataset endpoint. Its default is `all`, so it includes imported Lichess CC0 games and PeriChess games. Use `--engine-version 1.0.0` only when you specifically want games played by PeriChess 1.0.0.
 
 ## Install and run (Windows PowerShell)
 
@@ -47,7 +47,7 @@ From the repository root:
 
 ```powershell
 py -m pip install -r training/requirements.txt
-py training/train_nnue.py --engine-version 0.4.0
+py training/train_nnue.py --engine-version all
 ```
 
 The script asks for the same `INGEST_API_TOKEN` used by the Learning API. It is sent
