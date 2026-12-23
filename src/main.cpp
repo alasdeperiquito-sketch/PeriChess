@@ -83,7 +83,80 @@ struct NNUE{
  float h[32];for(int i=0;i<32;++i){float z=hb[i];for(int j=0;j<64;++j)z+=hw[i*64+j]*a[j];h[i]=std::max(0.0f,z);}float out=ob;for(int i=0;i<32;++i)out+=ow[i]*h[i];return (int)std::lround(std::tanh(out)*1000.0f);}
 };
 NNUE network;bool useNNUE=false;
-int evaluate(const Position&p){if(useNNUE&&network.loaded)return network.eval(p);int score=0;for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){char pc=p.b[s];int sign=color(pc),v=value(pc);int center=6-(std::abs(2*fileOf(s)-7)+std::abs(2*rankOf(s)-7))/2;if(lower(pc)=='p')v+=(sign==1?rankOf(s):7-rankOf(s))*5;if(lower(pc)=='n'||lower(pc)=='b')v+=center*4;score+=sign*v;}return p.side*score;}
+int evaluate(const Position&p){
+ if(useNNUE&&network.loaded)return network.eval(p);
+ int mg=0,eg=0,phase=0;
+ int pawns[2][8]{},bishops[2]{},rooks[2]{},queens[2]{};
+ int king[2]={-1,-1};
+ auto sideIndex=[](int c){return c==1?0:1;};
+ for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){
+  char pc=p.b[s];int c=color(pc),si=sideIndex(c),f=fileOf(s),r=rankOf(s),rr=c==1?r:7-r;
+  char t=lower(pc);int v=value(pc);
+  mg+=c*v;eg+=c*v;
+  if(t=='p')++pawns[si][f];
+  if(t=='b')++bishops[si];
+  if(t=='r')++rooks[si];
+  if(t=='q')++queens[si];
+  if(t=='k')king[si]=s;
+  int center=14-(std::abs(2*f-7)+std::abs(2*r-7));
+  if(t=='p'){
+   mg+=c*(rr*7+center/3);
+   eg+=c*(rr*13+center/2);
+  }else if(t=='n'){
+   mg+=c*(center*5-((rr==0||rr==7)?12:0));
+   eg+=c*(center*4);
+   phase+=1;
+  }else if(t=='b'){
+   mg+=c*(center*3);
+   eg+=c*(center*4);
+   phase+=1;
+  }else if(t=='r'){
+   if(rr==6){mg+=c*18;eg+=c*25;}
+   phase+=2;
+  }else if(t=='q'){
+   mg+=c*(center);
+   eg+=c*(center*2);
+   phase+=4;
+  }else if(t=='k'){
+   // Keep the king sheltered in the middlegame and centralize it in endings.
+   mg-=c*(center*3);
+   eg+=c*(center*7);
+  }
+ }
+ for(int si=0;si<2;++si){
+  int c=si==0?1:-1;
+  if(bishops[si]>=2){mg+=c*32;eg+=c*42;}
+  for(int f=0;f<8;++f){
+   if(pawns[si][f]>1){mg-=c*14*(pawns[si][f]-1);eg-=c*18*(pawns[si][f]-1);}
+   if(pawns[si][f]&&((f==0||pawns[si][f-1]==0)&&(f==7||pawns[si][f+1]==0))){
+    mg-=c*12*pawns[si][f];eg-=c*10*pawns[si][f];
+   }
+  }
+  for(int s=0;s<128;++s)if(valid(s)&&p.b[s]&&(lower(p.b[s])=='p')&&color(p.b[s])==c){
+   int f=fileOf(s),r=rankOf(s),rr=c==1?r:7-r;bool passed=true;
+   for(int df=-1;df<=1;++df)for(int q=0;q<8;++q){
+    int nf=f+df;if(nf<0||nf>7)continue;
+    int sq=q*16+nf;
+    if(color(p.b[sq])==-c&&lower(p.b[sq])=='p'&&(c==1?q>r:q<r))passed=false;
+   }
+   if(passed){mg+=c*(10+rr*rr*2);eg+=c*(18+rr*rr*5);}
+  }
+  for(int f=0;f<8;++f)if(rooks[si]){
+   bool ownPawn=pawns[si][f]>0,enemyPawn=pawns[1-si][f]>0;
+   if(!ownPawn&&!enemyPawn){mg+=c*16;eg+=c*12;}
+   else if(!ownPawn){mg+=c*9;eg+=c*7;}
+  }
+  if(king[si]>=0){
+   int kf=fileOf(king[si]),kr=rankOf(king[si]),forward=c==1?1:-1;
+   int shelter=0;
+   for(int df=-1;df<=1;++df){int nf=kf+df,nr=kr+forward;if(nf>=0&&nf<8&&nr>=0&&nr<8&&color(p.b[nr*16+nf])==c&&lower(p.b[nr*16+nf])=='p')++shelter;}
+   mg+=c*shelter*13;
+  }
+ }
+ phase=std::min(phase,24);
+ int blended=(mg*phase+eg*(24-phase))/24;
+ return p.side*blended;
+}
 bool hasNonPawnMaterial(const Position&p,int side){for(int s=0;s<128;++s)if(valid(s)&&color(p.b[s])==side){char t=lower(p.b[s]);if(t=='n'||t=='b'||t=='r'||t=='q')return true;}return false;}
 Position makeNullMove(const Position&p){Position n=p;n.side=-p.side;n.ep=-1;++n.half;if(p.side==-1)++n.full;return n;}
 struct TTEntry{uint64_t key=0;Move best{};int score=0,depth=-1,bound=0;};
@@ -276,7 +349,7 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 2.2.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 3.0.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
