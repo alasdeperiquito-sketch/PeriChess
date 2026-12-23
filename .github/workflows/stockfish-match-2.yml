@@ -9,7 +9,7 @@ on:
       - ".github/workflows/stockfish-match-2.yml"
 
   pull_request:
-    branches: [ perichess-3.1-material-awareness ]
+    branches: [ perichess-3.1-material-awareness, perichess-4.0-complete-roadmap ]
     paths:
       - "src/main.cpp"
       - "tests/stockfish_match.py"
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: perichess-3-stockfish13-match
+  group: perichess-4-stockfish13-match
   cancel-in-progress: false
 
 jobs:
@@ -61,14 +61,14 @@ jobs:
             --move-time 2 \
             --hash-mb 32 \
             --max-plies 300 \
-            --pgn perichess/artifacts/perichess-4.0-development-vs-stockfish13.pgn \
+            --pgn perichess/artifacts/perichess-4.0-vs-stockfish13.pgn \
             --summary perichess/artifacts/match-summary-4.0.json
       - name: Upload match PGNs and results
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-4.0-development-vs-Stockfish13-2s-40games
+          name: PeriChess-4.0-vs-Stockfish13-2s-40games
           path: |
-            perichess/artifacts/perichess-3.1-material-awareness-vs-stockfish13.pgn
-            perichess/artifacts/match-summary-3.1.json
+            perichess/artifacts/perichess-4.0-vs-stockfish13.pgn
+            perichess/artifacts/match-summary-4.0.json
           if-no-files-found: error
           retention-days: 30
