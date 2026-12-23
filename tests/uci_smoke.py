@@ -33,12 +33,12 @@ try:
     send("isready")
     wait_for("readyok")
     send("position startpos")
-    send("go depth 3")
+    send("go depth 5")
     output = wait_for("bestmove", timeout=60)
     best = output[-1].split()
     if len(best) < 2 or best[1] == "0000":
         raise RuntimeError(f"Unexpected bestmove: {output[-1]}")
-    print("UCI handshake, Clear Hash, new-game reset and depth-3 search: OK (" + best[1] + ")")
+    print("UCI handshake, Clear Hash, new-game reset and depth-5 search: OK (" + best[1] + ")")
 finally:
     try:
         send("quit")
