@@ -20,7 +20,7 @@ the network is strong or ready for competitive play.
 The UCI engine cannot know the final game result. Export one completed game from Chessis as a PGN file, then upload it with:
 
 ```powershell
-py -m pip install -r training/requirements.txt
+py -m pip install -r training/upload_requirements.txt
 py training/upload_game.py .\\partida.pgn --opponent rival
 ```
 
