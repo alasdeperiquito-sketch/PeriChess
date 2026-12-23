@@ -97,6 +97,35 @@ int staticExchange(const Position& position,const Move& first){
  while(depth>0){gains[depth-1]=-std::max(-gains[depth-1],gains[depth]);--depth;}
  return gains[0];
 }
+// Predict immediate opponent forcing ideas after a candidate move.
+// This is a tactical forecast (checks, profitable captures and newly exposed pieces),
+// not a guess about a human opponent's psychology.
+int predictedOpponentThreatPenalty(const Position& afterOurMove,int ourSide){
+ if(afterOurMove.side!=-ourSide)return 0;
+ int penalty=0;
+ const auto replies=legal(afterOurMove);
+ for(const Move& reply:replies){
+  const char victim=afterOurMove.b[reply.to];
+  if(victim&&color(victim)==ourSide){
+   const int see=staticExchange(afterOurMove,reply);
+   if(see>penalty)penalty=see;
+  }
+  const Position next=play(afterOurMove,reply);
+  if(check(next,ourSide)){
+   const auto evasions=legal(next);
+   if(evasions.empty())return MATE/2;
+   penalty=std::max(penalty,70);
+  }
+  // Detect discovered attacks and forks created by the opponent's reply.
+  for(int sq=0;sq<128;++sq){
+   if(!valid(sq)||color(next.b[sq])!=ourSide||lower(next.b[sq])=='k')continue;
+   if(!attacked(next,sq,-ourSide)||attacked(next,sq,ourSide))continue;
+   if(!attacked(afterOurMove,sq,-ourSide))
+    penalty=std::max(penalty,value(next.b[sq]));
+  }
+ }
+ return std::min(penalty,MATE/2);
+}
 uint64_t splitmix(uint64_t&x){uint64_t z=(x+=0x9e3779b97f4a7c15ULL);z=(z^(z>>30))*0xbf58476d1ce4e5b9ULL;z=(z^(z>>27))*0x94d049bb133111ebULL;return z^(z>>31);}
 struct Zobrist{uint64_t piece[12][128]{},side=0,castle[16]{},ep[128]{};Zobrist(){uint64_t s=0x5045524943484553ULL;for(auto&r:piece)for(auto&x:r)x=splitmix(s);side=splitmix(s);for(auto&x:castle)x=splitmix(s);for(auto&x:ep)x=splitmix(s);}};
 Zobrist Z;
@@ -125,6 +154,44 @@ Move findBookMove(const Position& p){
  std::vector<std::pair<Move,int>> choices;uint64_t k=hash(p);auto moves=legal(p);
  for(const auto& entry:openingBook){if(std::get<0>(entry)!=k)continue;for(const Move&m:moves)if(uciMove(m)==std::get<1>(entry))choices.push_back({m,std::get<2>(entry)});}
  if(choices.empty())return{};int total=0;for(auto&x:choices)total+=x.second;static thread_local std::mt19937 rng{0x50455249};std::uniform_int_distribution<int>d(1,total);int pick=d(rng);for(auto&x:choices){pick-=x.second;if(pick<=0)return x.first;}return choices.back().first;
+}
+int kingSafetyPenalty(const Position&p,int side){
+ const int k=kingSq(p,side);
+ if(k<0)return 500;
+ int penalty=check(p,side)?190:0;
+ const int kf=fileOf(k),kr=rankOf(k);
+ for(int df=-1;df<=1;++df)for(int dr=-1;dr<=1;++dr){
+  if(df==0&&dr==0)continue;
+  const int f=kf+df,r=kr+dr;
+  if(f<0||f>7||r<0||r>7)continue;
+  if(attacked(p,r*16+f,-side))penalty+=17;
+ }
+ int shelter=0;
+ for(int df=-1;df<=1;++df){
+  const int f=kf+df,r=kr+side;
+  if(f>=0&&f<8&&r>=0&&r<8&&p.b[r*16+f]==(side==1?'P':'p'))++shelter;
+  bool ownPawnOnFile=false;
+  for(int rank=0;rank<8;++rank)if(p.b[rank*16+(kf+df)]==(side==1?'P':'p'))ownPawnOnFile=true;
+  if(!ownPawnOnFile){
+   for(int rank=0;rank<8;++rank){
+    const int sq=rank*16+(kf+df);const char enemy=p.b[sq];
+    if(color(enemy)!=-side||(lower(enemy)!='r'&&lower(enemy)!='q'))continue;
+    const int step=rank>kr?16:-16;bool clear=true;
+    for(int q=k+step;q!=sq;q+=step)if(p.b[q]){clear=false;break;}
+    if(clear){penalty+=38;break;}
+   }
+  }
+ }
+ penalty+=(3-shelter)*13;
+ int nearbyHeavy=0;
+ for(int sq=0;sq<128;++sq)if(valid(sq)&&color(p.b[sq])==-side){
+  const char t=lower(p.b[sq]);
+  if(t!='q'&&t!='r')continue;
+  if(std::max(std::abs(fileOf(sq)-kf),std::abs(rankOf(sq)-kr))<=3)
+   nearbyHeavy+=t=='q'?16:9;
+ }
+ penalty+=nearbyHeavy;
+ return std::min(penalty,320);
 }
 int evaluate(const Position&p){
  if(useNNUE&&network.loaded)return network.eval(p);
@@ -194,6 +261,11 @@ int evaluate(const Position&p){
    int shelter=0;
    for(int df=-1;df<=1;++df){int nf=kf+df,nr=kr+forward;if(nf>=0&&nf<8&&nr>=0&&nr<8&&color(p.b[nr*16+nf])==c&&lower(p.b[nr*16+nf])=='p')++shelter;}
    mg+=c*shelter*13;
+   // Penalize exposed kings: attacked escape squares, missing pawn cover,
+   // open files and nearby enemy heavy pieces.
+   const int safety=kingSafetyPenalty(p,c);
+   mg-=c*safety;
+   eg-=c*(safety/2);
   }
  }
  phase=std::min(phase,24);
@@ -325,6 +397,14 @@ struct Searcher{
   auto root=legal(p);
   if(root.empty())return{};
   rootBest=root[0];
+  std::vector<std::pair<Move,int>> rootThreats;
+  rootThreats.reserve(root.size());
+  for(const Move& m:root)rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});
+  auto threatFor=[&](const Move& m){
+   for(const auto& item:rootThreats)
+    if(item.first.from==m.from&&item.first.to==m.to&&item.first.promotion==m.promotion)return item.second;
+   return 0;
+  };
   uint64_t rootKey=hash(p);
   if(!repetition.empty()&&repetition.back()==rootKey)repetition.pop_back();
   repetition.push_back(rootKey);
@@ -351,7 +431,8 @@ struct Searcher{
    while(!stopped()){
     auto ordered=root;
     std::stable_sort(ordered.begin(),ordered.end(),[&](const Move&a,const Move&b){
-     return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);
+     return scoreMove(p,a,rootBest,0)-threatFor(a)*4>
+            scoreMove(p,b,rootBest,0)-threatFor(b)*4;
     });
     int rootAlpha=alpha;
     int best=-INF;
@@ -367,6 +448,9 @@ struct Searcher{
        score=-search(child,d-1,-beta,-rootAlpha,1);
      }
      if(stopped())break;
+     // At the first iteration, use the tactical forecast as a safety correction.
+     // Deeper iterations then verify the candidate through the full search tree.
+     if(d==1)score-=threatFor(m);
      ++searched;
      if(score>best){best=score;candidate=m;}
      if(score>rootAlpha)rootAlpha=score;
@@ -395,6 +479,8 @@ std::atomic<bool> stopSearch{false};std::thread worker;
 void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 }
 int main(int argc,char**argv){
+ if(argc==3&&std::string(argv[1])=="--threat-score-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<predictedOpponentThreatPenalty(p,-p.side)<<'\\n';return 0;}
+ if(argc==3&&std::string(argv[1])=="--king-safety-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<kingSafetyPenalty(p,p.side)<<'\\n';return 0;}
  if(argc==3&&std::string(argv[1])=="--book-key-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<std::hex<<hash(p)<<'\n';return 0;}
  if((argc==3&&std::string(argv[1])=="--perft")||(argc==4&&std::string(argv[1])=="--perft-fen")){Position p;bool ok=argc==3?loadFen(p,START_FEN):loadFen(p,argv[3]);if(!ok)return 2;std::function<uint64_t(const Position&,int)>perft=[&](const Position&x,int d)->uint64_t{if(!d)return 1;uint64_t n=0;for(auto&m:legal(x))n+=perft(play(x,m),d-1);return n;};std::cout<<perft(p,std::max(0,std::atoi(argv[2])))<<'\n';return 0;}
  if(argc==4&&std::string(argv[1])=="--nnue-eval"){Position p;if(!loadFen(p,argv[3]))return 2;if(!network.load(argv[2]))return 3;std::cout<<network.eval(p)<<'\n';return 0;}
