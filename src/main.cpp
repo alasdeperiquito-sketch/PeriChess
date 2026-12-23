@@ -52,7 +52,7 @@ Position play(const Position&p,const Move&m){
  if(m.ep)n.b[m.to-p.side*16]=0;
  if(m.castle){if(m.to>m.from){n.b[m.from+1]=n.b[m.from+3];n.b[m.from+3]=0;}else{n.b[m.from-1]=n.b[m.from-4];n.b[m.from-4]=0;}}
  if(pc=='K')n.castle&=~3;if(pc=='k')n.castle&=~12;
- if(m.from==0||m.to==0)n.castle&=~8;if(m.from==7||m.to==7)n.castle&=~4;if(m.from==112||m.to==112)n.castle&=~2;if(m.from==119||m.to==119)n.castle&=~1;
+ if(m.from==0||m.to==0)n.castle&=~2;if(m.from==7||m.to==7)n.castle&=~1;if(m.from==112||m.to==112)n.castle&=~8;if(m.from==119||m.to==119)n.castle&=~4;
  n.ep=-1;if(lower(pc)=='p'&&std::abs(m.to-m.from)==32)n.ep=(m.to+m.from)/2;
  n.half=(lower(pc)=='p'||cap||m.ep)?0:p.half+1;if(p.side==-1)++n.full;n.side=-p.side;return n;
 }
@@ -84,6 +84,7 @@ struct NNUE{
 NNUE network;bool useNNUE=false;
 int evaluate(const Position&p){if(useNNUE&&network.loaded)return network.eval(p);int score=0;for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){char pc=p.b[s];int sign=color(pc),v=value(pc);int center=6-(std::abs(2*fileOf(s)-7)+std::abs(2*rankOf(s)-7))/2;if(lower(pc)=='p')v+=(sign==1?rankOf(s):7-rankOf(s))*5;if(lower(pc)=='n'||lower(pc)=='b')v+=center*4;score+=sign*v;}return p.side*score;}
 struct TTEntry{uint64_t key=0;Move best{};int score=0,depth=-1,bound=0;};
+std::mutex outputMutex;
 struct Searcher{
  std::vector<TTEntry>tt;std::array<std::array<Move,2>,MAX_PLY>killers{};int history[2][128][128]{};std::atomic<bool>&stop;std::chrono::steady_clock::time_point deadline{};bool timed=false;uint64_t nodes=0;Move rootBest{};
  explicit Searcher(size_t mb,std::atomic<bool>&s):tt(std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry))),stop(s){}
@@ -99,12 +100,12 @@ struct Searcher{
   auto root=legal(p);if(root.empty())return{};rootBest=root[0];timed=false;
   if(moveTime>0){timed=true;deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(moveTime);}
   else if(!infinite&&(wtime>=0||btime>=0)){int t=p.side==1?wtime:btime,inc=p.side==1?winc:binc;if(t>=0){int budget=std::max(10,t/(movestogo>0?movestogo:30)+inc*3/4);budget=std::min(budget,std::max(10,t/3));timed=true;deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);}}
-  for(int d=1;d<=maxDepth&&!stopped();++d){int alpha=-INF,beta=INF;Move candidate=rootBest;for(auto&m:root){int sc=-search(play(p,m),d-1,-beta,-alpha,1);if(stopped())break;if(sc>alpha){alpha=sc;candidate=m;}}if(!stopped()){rootBest=candidate;auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();(void)ms;std::cout<<"info depth "<<d<<" score cp "<<alpha<<" nodes "<<nodes<<" time "<<std::max<long long>(1,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count())<<" pv "<<uciMove(rootBest)<<std::endl;}}
+  for(int d=1;d<=maxDepth&&!stopped();++d){int alpha=-INF,beta=INF;Move candidate=rootBest;for(auto&m:root){int sc=-search(play(p,m),d-1,-beta,-alpha,1);if(stopped())break;if(sc>alpha){alpha=sc;candidate=m;}}if(!stopped()){rootBest=candidate;auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();(void)ms;{std::lock_guard<std::mutex>g(outputMutex);std::cout<<"info depth "<<d<<" score cp "<<alpha<<" nodes "<<nodes<<" time "<<std::max<long long>(1,std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count())<<" pv "<<uciMove(rootBest)<<std::endl;}}}
   return rootBest;
  }
  std::chrono::steady_clock::time_point started;
 };
-std::atomic<bool> stopSearch{false};std::thread worker;std::mutex outputMutex;
+std::atomic<bool> stopSearch{false};std::thread worker;
 void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 }
 int main(int argc,char**argv){
