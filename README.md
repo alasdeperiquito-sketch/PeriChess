@@ -6,7 +6,7 @@ PeriChess is an independently developed C++20 UCI/OEX chess engine. This reposit
 
 ### Search tree
 
-The engine already uses a minimax/negamax search tree with alpha-beta pruning. PeriChess 4.0 retains iterative deepening, principal-variation search (PVS), aspiration windows, transposition-table caching, quiescence search, late-move reductions, conservative null-move pruning, killer/history ordering and MVV-LVA capture ordering. This is the tree-search approach sometimes described as a family tree: each candidate move creates a child position, the opponent's replies create grandchildren, and alpha-beta bounds prune branches that cannot change the decision.
+The engine already uses a minimax/negamax search tree with alpha-beta pruning. PeriChess 4.1 retains iterative deepening, principal-variation search (PVS), aspiration windows, transposition-table caching, quiescence search, late-move reductions, conservative null-move pruning, killer/history ordering and MVV-LVA capture ordering. This is the tree-search approach sometimes described as a family tree: each candidate move creates a child position, the opponent's replies create grandchildren, and alpha-beta bounds prune branches that cannot change the decision.
 
 ### Evaluation upgrade
 
@@ -51,6 +51,7 @@ python tests/perft_smoke.py build/perichess
 python tests/uci_smoke.py build/perichess
 python tests/nnue_smoke.py build/perichess
 python tests/book_smoke.py build/perichess
+python tests/opponent_threat_smoke.py build/perichess
 python -m py_compile training/annotate_pgn_stockfish.py training/train_nnue_teacher.py training/analyze_match_blunders.py
 ```
 
