@@ -126,7 +126,7 @@ struct Searcher{
   const int staticEval=chk?-INF:evaluate(p);
   if(!chk&&depth<=3&&beta<MATE-1000&&staticEval-110*depth>=beta)return staticEval;
   // Conservative null-move pruning: disabled in check, at shallow depth, and in pawn-only endings.
-  if(allowNull&&!chk&&depth>=3&&beta<MATE-1000&&staticEval>=beta&&hasNonPawnMaterial(p,p.side)){
+  if(allowNull&&!chk&&depth>=3&&p.half<90&&beta<MATE-1000&&staticEval>=beta&&hasNonPawnMaterial(p,p.side)){
    const Position nullPosition=makeNullMove(p);
    const int reduction=2+depth/4;
    const int nullScore=-search(nullPosition,depth-1-reduction,-beta,-beta+1,ply+1,false);
