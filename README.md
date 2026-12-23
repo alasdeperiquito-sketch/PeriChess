@@ -44,6 +44,10 @@ python tests/uci_smoke.py build/perichess
 
 CI builds on Windows and Ubuntu, checks trainer syntax, verifies start-position perft through depth 4, and runs a UCI search smoke test.
 
+## PeriChess learning pipeline
+
+Render hosts the Learning API and keeps the Supabase service-role key server-side. Export one completed game from Chessis as PGN and upload it with `py training/upload_game.py partida.pgn --opponent Chessis`. The uploader asks for Render's `INGEST_API_TOKEN`; the API stores the PGN and extracted FEN/move positions in `public.engine_games`. The NNUE trainer defaults to data from PeriChess 0.4.0; use `--engine-version all` for all versions. Training is offline and does not change the live engine automatically.
+
 ## Original NNUE training
 
 See [training/NNUE.md](training/NNUE.md). Training is offline and experimental. The trainer needs completed games and exports weights; it does not update a running engine automatically.
