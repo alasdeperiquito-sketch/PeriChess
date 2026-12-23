@@ -1,9 +1,10 @@
-name: PeriChess 2.1 vs Stockfish 13
+name: PeriChess 2.2 vs Stockfish 13
 
 on:
   push:
-    branches: [ perichess-2.1 ]
+    branches: [ perichess-2.2 ]
     paths:
+      - "src/main.cpp"
       - "tests/stockfish_match.py"
       - ".github/workflows/stockfish-match-2.yml"
 
@@ -21,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: perichess-2.1
+          ref: perichess-2.2
           path: perichess
       - uses: actions/checkout@v4
         with:
@@ -36,7 +37,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential
           python -m pip install "python-chess==1.999"
-      - name: Build PeriChess 2.1.0
+      - name: Build PeriChess 2.2.0
         run: |
           cmake -S perichess -B perichess/build -DCMAKE_BUILD_TYPE=Release
           cmake --build perichess/build --parallel 2
@@ -53,14 +54,14 @@ jobs:
             --move-time 2 \
             --hash-mb 32 \
             --max-plies 300 \
-            --pgn perichess/artifacts/perichess-2.1-vs-stockfish13.pgn \
-            --summary perichess/artifacts/match-summary-2.1.json
+            --pgn perichess/artifacts/perichess-2.2-vs-stockfish13.pgn \
+            --summary perichess/artifacts/match-summary-2.2.json
       - name: Upload match PGNs and results
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-2.1-vs-Stockfish13-2s-20games
+          name: PeriChess-2.2-vs-Stockfish13-2s-20games
           path: |
-            perichess/artifacts/perichess-2.1-vs-stockfish13.pgn
-            perichess/artifacts/match-summary-2.1.json
+            perichess/artifacts/perichess-2.2-vs-stockfish13.pgn
+            perichess/artifacts/match-summary-2.2.json
           if-no-files-found: error
           retention-days: 30
