@@ -4,7 +4,7 @@
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:roundIcon="@drawable/ic_launcher"
-        android:label="PeriChess 5.2.0"
+        android:label="PeriChess 5.2.1"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
