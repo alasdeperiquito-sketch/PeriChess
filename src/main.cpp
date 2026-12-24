@@ -606,48 +606,56 @@ int main(int argc,char**argv){
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);if(ownBook){Move bm=findBookMove(pos);if(bm.from>=0){std::cout<<"bestmove "<<uciMove(bm)<<std::endl;continue;}}int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
   Position snapshot=pos;auto prior=gameHistory;const int workers=threadCount;const uint8_t generation=++currentGeneration;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior,workers,generation](){
    const int maxDepth=std::clamp(depth,1,MAX_PLY-2);
-   // The tactical-only worker has no TT; divide the Hash budget among search workers.
-   const int searchWorkers=workers>=3?workers-1:workers;
-   const size_t workerHashMB=std::max<size_t>(1,hashMB/(size_t)searchWorkers);
+   // Every search worker shares one hash table; initialize it before launching threads.
+   const size_t workerHashMB=hashMB;
    const uint64_t perWorkerNodes=nodeLimit;
+   const size_t ttEntries=std::max<size_t>(4,(hashMB*1024*1024/sizeof(TTEntry)/4)*4);
+   if(globalTT.size()!=ttEntries)globalTT.assign(ttEntries,TTEntry{});
    std::vector<std::thread> helpers;helpers.reserve((size_t)workers-1);std::atomic<uint32_t> sharedRootHint{0};std::atomic<uint64_t> sharedNodes{0};
    for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){
     auto seeds=legal(snapshot);
-    if(i==2){
-     // Tactical-defense specialist: only spend the expensive reply forecast on a
-     // small shortlist; the primary search still examines every legal root move.
-     if(!threatAnalysis||seeds.empty())return;
-     auto quickScore=[&](const Move&m){
-      int score=0;char victim=snapshot.b[m.to];if(m.ep)victim=snapshot.side==1?'p':'P';
-      if(victim)score+=basePieceValue(victim)*16-basePieceValue(snapshot.b[m.from]);
-      if(m.promotion)score+=basePieceValue(m.promotion)*8;
-      const Position child=play(snapshot,m);if(check(child,-snapshot.side))score+=500;
-      return score;
-     };
-     std::stable_sort(seeds.begin(),seeds.end(),[&](const Move&a,const Move&b){return quickScore(a)>quickScore(b);});
-     const size_t shortlist=std::min<size_t>(4,seeds.size());
-     int bestScore=-INF;Move safest{};
-     for(size_t n=0;n<shortlist;++n){
-      if(stopSearch.load(std::memory_order_relaxed))return;
-      const Move& candidate=seeds[n];const Position child=play(snapshot,candidate);
-      int score=-predictedOpponentThreatPenalty(child,snapshot.side);
-      if(snapshot.b[candidate.to]||candidate.ep)score+=staticExchange(snapshot,candidate);
-      if(check(child,-snapshot.side))score+=35;
-      if(score>bestScore){bestScore=score;safest=candidate;}
-     }
-     if(safest.from>=0){uint32_t raw=0x80000000u|(uint32_t)safest.from|((uint32_t)safest.to<<7)|((uint32_t)(unsigned char)safest.promotion<<14);sharedRootHint.store(raw,std::memory_order_relaxed);}
+    std::vector<TTEntry> unused;
+    Searcher helper(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);
+    helper.started=std::chrono::steady_clock::now();
+    if(seeds.empty())return;
+    if(i==1){
+     // Lazy-SMP helper: same root and shared TT, with a different first-move ordering hint.
+     std::stable_sort(seeds.begin(),seeds.end(),[&](const Move&a,const Move&b){return helper.scoreMove(snapshot,a,{},0)>helper.scoreMove(snapshot,b,{},0);});
+     const Move seed=seeds.size()>1?seeds[1]:seeds[0];
+     (void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed,false,false);
      return;
     }
-    std::vector<TTEntry> localTT;
-    Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);
-    helper.started=std::chrono::steady_clock::now();
-    std::stable_sort(seeds.begin(),seeds.end(),[&](const Move&a,const Move&b){return helper.scoreMove(snapshot,a,{},0)>helper.scoreMove(snapshot,b,{},0);});
-    // Helpers no longer repeat the complete root search. Each searches one distinct
-    // root candidate and contributes a verified hint to the primary search.
-    const size_t seedIndex=std::min<size_t>(i==1?1:2,seeds.size()>0?seeds.size()-1:0);
-    Move seed=seeds.empty()?Move{}:seeds[seedIndex];
-    const bool opponentReplyWorker=(i==3);
-    (void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed,opponentReplyWorker,true);
+    // CPU 3: bounded tactical shortlist, no duplicate alpha-beta tree.
+    auto quickScore=[&](const Move&m){
+     int score=0;char victim=snapshot.b[m.to];if(m.ep)victim=snapshot.side==1?'p':'P';
+     if(victim)score+=basePieceValue(victim)*16-basePieceValue(snapshot.b[m.from]);
+     if(m.promotion)score+=basePieceValue(m.promotion)*8;
+     const Position child=play(snapshot,m);if(check(child,-snapshot.side))score+=500;
+     return score;
+    };
+    std::stable_sort(seeds.begin(),seeds.end(),[&](const Move&a,const Move&b){return quickScore(a)>quickScore(b);});
+    const size_t shortlist=std::min<size_t>(4,seeds.size());
+    int bestScore=-INF;Move safest{};
+    for(size_t n=0;n<shortlist;++n){
+     if(stopSearch.load(std::memory_order_relaxed))return;
+     const Move& candidate=seeds[n];const Position child=play(snapshot,candidate);
+     int score=-predictedOpponentThreatPenalty(child,snapshot.side);
+     if(snapshot.b[candidate.to]||candidate.ep)score+=staticExchange(snapshot,candidate);
+     if(check(child,-snapshot.side))score+=35;
+     if(i==3){
+      // CPU 4 probes only forced opponent replies for the same tiny root shortlist.
+      int forcing=0;auto replies=legal(child);
+      for(const Move& reply:replies){
+       if(stopSearch.load(std::memory_order_relaxed))return;
+       const Position after=play(child,reply);
+       if(check(after,snapshot.side)&&legal(after).empty()){forcing+=100000;break;}
+       if(child.b[reply.to]||reply.ep)forcing+=std::max(0,staticExchange(child,reply));
+      }
+      score-=forcing;
+     }
+     if(score>bestScore){bestScore=score;safest=candidate;}
+    }
+    if(safest.from>=0){uint32_t raw=0x80000000u|(uint32_t)safest.from|((uint32_t)safest.to<<7)|((uint32_t)(unsigned char)safest.promotion<<14);sharedRootHint.store(raw,std::memory_order_relaxed);}
    });}
    Searcher primary(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
    stopSearch.store(true);for(auto&h:helpers)if(h.joinable())h.join();
