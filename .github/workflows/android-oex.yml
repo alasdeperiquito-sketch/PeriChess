@@ -2,7 +2,7 @@ name: PeriChess Android OEX
 
 on:
   push:
-    branches: [ architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore, perichess-5.1-coordination ]
+    branches: [ architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore, perichess-5.1-coordination, perichess-5.2-architecture ]
   pull_request:
     branches: [ architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.3-threat-defense ]
   workflow_dispatch:
@@ -13,6 +13,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download and embed trained PCNNUE01 candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/nnue/outer artifacts/nnue/model
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/alasdeperiquito-sketch/PeriChess/actions/artifacts/17761532772/zip \
+            -o artifacts/nnue/outer.zip
+          unzip -oq artifacts/nnue/outer.zip -d artifacts/nnue/outer
+          unzip -oq artifacts/nnue/outer/PeriChess-NNUE-candidate.zip -d artifacts/nnue/model
+          python training/embed_nnue.py --input artifacts/nnue/model/perichess-stockfish-teacher.nnue --output src/nnue_embedded.hpp
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
@@ -29,7 +42,7 @@ jobs:
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
           test -f "$ANDROID_SDK_ROOT/ndk/27.2.12479018/build/cmake/android.toolchain.cmake"
 
-      - name: Build PeriChess 5.1.0 for Android ABIs
+      - name: Build PeriChess 5.2.0 for Android ABIs
         shell: bash
         run: |
           set -euo pipefail
@@ -38,7 +51,7 @@ jobs:
           test -f "$SOURCE"
           for ABI in arm64-v8a armeabi-v7a x86_64 x86; do
             DEST="android-oex/app/src/main/jniLibs/$ABI"
-            BUILD_DIR="$RUNNER_TEMP/perichess-5.1.0-$ABI"
+            BUILD_DIR="$RUNNER_TEMP/perichess-5.2.0-$ABI"
             mkdir -p "$DEST"
             cmake -S . -B "$BUILD_DIR" \
               -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
@@ -56,10 +69,10 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
-      - name: Package PeriChess 5.1.0 OEX APK
+      - name: Package PeriChess 5.2.0 OEX APK
         run: gradle -p android-oex --no-daemon assembleDebug
 
-      - name: Verify APK contains the 5.1.0 engine for all ABIs
+      - name: Verify APK contains the 5.2.0 engine for all ABIs
         shell: bash
         run: |
           set -euo pipefail
@@ -69,9 +82,9 @@ jobs:
             unzip -l "$APK" | grep -q "lib/$ABI/libperichess.so"
           done
 
-      - name: Upload PeriChess 5.1.0 Android OEX APK
+      - name: Upload PeriChess 5.2.0 Android OEX APK
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-5.1.0-Android-OEX
+          name: PeriChess-5.2.0-Android-OEX
           path: android-oex/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
