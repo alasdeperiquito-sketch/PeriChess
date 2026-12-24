@@ -3,7 +3,7 @@ on:
   push:
     branches: [ main, perichess-5.2-architecture, perichess-5.2.1-corrections, perichess-5.2.2-work, perichess-dataset-dedupe, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore, perichess-5.1-coordination ]
   pull_request:
-    branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
+    branches: [ main, perichess-5.2.1-corrections, perichess-5.2.2-work, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
   workflow_dispatch:
 
 concurrency:
