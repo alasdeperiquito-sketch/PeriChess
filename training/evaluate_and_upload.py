@@ -160,8 +160,8 @@ def fetch_existing_hashes(
     url: str,
     secret: str,
     page_size: int = 500,
-) -> set[str]:
-    """Load canonical identities from stored PGNs, preserving legacy hash compatibility."""
+) -> tuple[set[str], int, int]:
+    """Load canonical identities from stored PGNs using deterministic pagination."""
     endpoint = url.rstrip("/") + "/rest/v1/engine_games"
     base_headers = {
         "apikey": secret,
@@ -169,12 +169,13 @@ def fetch_existing_hashes(
         "Range-Unit": "items",
     }
     hashes: set[str] = set()
+    rows_seen = invalid_pgns = 0
     offset = 0
     while True:
         headers = {**base_headers, "Range": f"{offset}-{offset + page_size - 1}"}
         response = session.get(
             endpoint,
-            params={"select": "id,pgn,pgn_sha256", "order": "id.asc"},
+            params={"select": "id,pgn", "order": "id.asc"},
             headers=headers,
             timeout=60,
         )
@@ -186,22 +187,25 @@ def fetch_existing_hashes(
         payload = response.json()
         if not isinstance(payload, list):
             raise RuntimeError("Unexpected Supabase response while reading existing games.")
+        rows_seen += len(payload)
         for item in payload:
             if not isinstance(item, dict):
+                invalid_pgns += 1
                 continue
-            legacy_hash = str(item.get("pgn_sha256") or "")
-            if legacy_hash:
-                hashes.add(legacy_hash)
             stored_pgn = item.get("pgn")
-            if isinstance(stored_pgn, str) and stored_pgn:
-                canonical = canonical_hash_from_pgn(stored_pgn)
-                if canonical:
-                    hashes.add(canonical)
+            canonical = (
+                canonical_hash_from_pgn(stored_pgn)
+                if isinstance(stored_pgn, str) and stored_pgn
+                else None
+            )
+            if canonical:
+                hashes.add(canonical)
+            else:
+                invalid_pgns += 1
         if len(payload) < page_size:
             break
         offset += page_size
-    return hashes
-
+    return hashes, rows_seen, invalid_pgns
 
 def post_batch(
     session: requests.Session,
@@ -281,9 +285,14 @@ def main() -> int:
     }
 
     session = requests.Session()
-    existing_hashes = fetch_existing_hashes(session, url, secret)
-    report["existing_games_before_run"] = len(existing_hashes)
-    print(f"Found {len(existing_hashes)} existing games; duplicate PGNs will be skipped before Stockfish analysis.")
+    existing_hashes, existing_rows, invalid_stored_pgns = fetch_existing_hashes(session, url, secret)
+    report["existing_games_before_run"] = existing_rows
+    report["existing_game_identities_loaded"] = len(existing_hashes)
+    report["invalid_stored_pgns"] = invalid_stored_pgns
+    print(
+        f"Loaded {len(existing_hashes)} canonical identities from {existing_rows} stored games; "
+        f"{invalid_stored_pgns} stored PGNs could not be parsed."
+    )
     print(f"Starting Stockfish teacher: depth={args.depth}, threads={args.threads}, target={args.max_games} new games")
     with chess.engine.SimpleEngine.popen_uci(engine_path, timeout=120) as teacher:
         options = teacher.options
