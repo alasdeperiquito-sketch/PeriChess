@@ -152,14 +152,8 @@ int predictedOpponentThreatPenalty(const Position& afterOurMove,int ourSide){
    if(evasions.empty())return MATE/2;
    penalty=std::max(penalty,70);
   }
-  // Detect discovered attacks and forks created by the opponent's reply.
-  for(int sq=0;sq<128;++sq){
-   if(!valid(sq)||color(next.b[sq])!=ourSide||lower(next.b[sq])=='k')continue;
-   if(!attacked(next,sq,-ourSide)||attacked(next,sq,ourSide))continue;
-   // Penalize every loose piece after the opponent reply, not only newly attacked ones.
-   // This catches moves that leave a piece hanging even if it was already under pressure.
-   penalty=std::max(penalty,value(next.b[sq]));
-  }
+  // Do not penalize unrelated loose pieces here. The search evaluates the resulting
+  // position itself; this probe only records concrete profitable captures and checks.
  }
  return std::min(penalty,MATE/2);
 }
@@ -335,10 +329,10 @@ bool hasNonPawnMaterial(const Position&p,int side){for(int s=0;s<128;++s)if(vali
 Position makeNullMove(const Position&p){Position n=p;n.side=-p.side;n.ep=-1;++n.half;if(p.side==-1)++n.full;return n;}
 struct TTData{uint64_t key=0;Move best{};int score=0,depth=-1,bound=0;uint8_t generation=0;bool valid=false;};
 struct TTEntry{
- std::atomic<uint64_t> data{0},keyXor{0};
+ std::atomic<uint64_t> sequence{0},data{0},keyXor{0};
  TTEntry()=default;
- TTEntry(const TTEntry&o){data.store(o.data.load(std::memory_order_relaxed),std::memory_order_relaxed);keyXor.store(o.keyXor.load(std::memory_order_relaxed),std::memory_order_relaxed);}
- TTEntry& operator=(const TTEntry&o){if(this!=&o){data.store(o.data.load(std::memory_order_relaxed),std::memory_order_relaxed);keyXor.store(o.keyXor.load(std::memory_order_relaxed),std::memory_order_relaxed);}return *this;}
+ TTEntry(const TTEntry&o){sequence.store(o.sequence.load(std::memory_order_relaxed),std::memory_order_relaxed);data.store(o.data.load(std::memory_order_relaxed),std::memory_order_relaxed);keyXor.store(o.keyXor.load(std::memory_order_relaxed),std::memory_order_relaxed);}
+ TTEntry& operator=(const TTEntry&o){if(this!=&o){sequence.store(o.sequence.load(std::memory_order_relaxed),std::memory_order_relaxed);data.store(o.data.load(std::memory_order_relaxed),std::memory_order_relaxed);keyXor.store(o.keyXor.load(std::memory_order_relaxed),std::memory_order_relaxed);}return *this;}
  static uint64_t pack(const TTData&v){
   auto promo=[](char p)->uint64_t{switch(std::tolower((unsigned char)p)){case 'n':return 1;case 'b':return 2;case 'r':return 3;case 'q':return 4;default:return 0;}};
   uint64_t x=(uint64_t)(v.best.from&127)|((uint64_t)(v.best.to&127)<<7)|(promo(v.best.promotion)<<14)|((uint64_t)v.best.ep<<18)|((uint64_t)v.best.castle<<19);
@@ -352,22 +346,34 @@ struct TTEntry{
   v.best.ep=((x>>18)&1)!=0;v.best.castle=((x>>19)&1)!=0;
   v.score=(int)(int16_t)((x>>20)&0xffff);v.depth=(int)((x>>36)&255);v.bound=(int)((x>>44)&3);v.generation=(uint8_t)((x>>46)&255);v.valid=((x>>54)&1)!=0;return v;
  }
+ bool snapshot(uint64_t&d,uint64_t&kx)const{
+  const uint64_t before=sequence.load(std::memory_order_acquire);
+  if(before&1u)return false;
+  d=data.load(std::memory_order_relaxed);
+  kx=keyXor.load(std::memory_order_relaxed);
+  const uint64_t after=sequence.load(std::memory_order_acquire);
+  return before==after&&!(after&1u);
+ }
  bool read(uint64_t wanted,TTData&out)const{
-  const uint64_t d=data.load(std::memory_order_acquire);
-  const uint64_t kx=keyXor.load(std::memory_order_acquire);
-  if(!d||kx!=(wanted^d))return false;
+  uint64_t d=0,kx=0;
+  if(!snapshot(d,kx)||!d||kx!=(wanted^d))return false;
   out=unpack(d,wanted);return out.valid;
  }
  TTData readAny()const{
-  const uint64_t d=data.load(std::memory_order_relaxed);
-  const uint64_t kx=keyXor.load(std::memory_order_relaxed);
-  if(!d)return{};
+  uint64_t d=0,kx=0;
+  if(!snapshot(d,kx)||!d)return{};
   return unpack(d,kx^d);
  }
  void store(uint64_t key,const TTData&v){
+  uint64_t expected=sequence.load(std::memory_order_relaxed);
+  for(;;){
+   if(expected&1u){expected=sequence.load(std::memory_order_relaxed);continue;}
+   if(sequence.compare_exchange_weak(expected,expected+1,std::memory_order_acquire,std::memory_order_relaxed))break;
+  }
   const uint64_t d=pack(v);
   data.store(d,std::memory_order_relaxed);
-  keyXor.store(key^d,std::memory_order_release);
+  keyXor.store(key^d,std::memory_order_relaxed);
+  sequence.store(expected+2,std::memory_order_release);
  }
 };
 // A two-atomic XOR signature rejects mixed key/data reads without locking search threads.
@@ -541,7 +547,7 @@ struct Searcher{
   std::vector<std::pair<Move,int>> rootThreats;
   // Cheap SEE-based hanging-piece scan covers every root move; expensive threat
   // forecasting stays bounded to the best eight candidates.
-  if(report){rootThreats.reserve(root.size());for(const Move&m:root){if(stopped())break;const int direct=directHangingPenalty(p,m);if(direct>0)rootThreats.push_back({m,direct});}}
+  if(report&&threatAnalysis){rootThreats.reserve(root.size());for(const Move&m:root){if(stopped())break;const int direct=directHangingPenalty(p,m);if(direct>0)rootThreats.push_back({m,direct});}}
   if(forecast&&threatAnalysis){
    auto forecastCandidates=root;
    std::stable_sort(forecastCandidates.begin(),forecastCandidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
@@ -591,10 +597,8 @@ struct Searcher{
        score=-search(child,d-1,-beta,-rootAlpha,1);
      }
      if(stopped())break;
-     // Apply the opponent-reply safety forecast at every completed search depth.
-     // The old depth-1-only correction could be overwritten by deeper iterations.
-     // This remains a soft penalty: forcing sacrifices and mating attacks stay searchable.
-     score-=threatFor(m);
+     // Keep the searched score untouched: a post-search penalty must never feed
+     // rootAlpha, because later PVS null-window searches require a true search bound.
      ++searched;
      if(score>best){best=score;candidate=m;}
      if(score>rootAlpha)rootAlpha=score;
@@ -639,7 +643,7 @@ void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 int main(int argc,char**argv){
  PeriBitboards::init();
  network.loadEmbedded();
- useNNUE=network.loaded;
+ useNNUE=false;
  if(argc==2&&std::string(argv[1])=="--nnue-embedded-selftest"){std::cout<<(network.loaded?"embedded-nnue-ok":"embedded-nnue-missing")<<'\n';return network.loaded?0:1;}
  if(argc==2&&std::string(argv[1])=="--nnue-accumulator-selftest"){const bool ok=nnueAccumulatorSelfTest();std::cout<<(ok?"nnue-accumulator-ok":"nnue-accumulator-failed")<<std::endl;return ok?0:1;}
  if(argc==2&&std::string(argv[1])=="--bitboard-selftest"){const bool ok=PeriBitboards::selfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
@@ -652,13 +656,13 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  const int defaultThreads=std::clamp((int)std::thread::hardware_concurrency(),1,4);Position pos;loadFen(pos,START_FEN);size_t hashMB=32;int threadCount=defaultThreads;bool specialistsEnabled=true;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 5.2.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name Threads type spin default "<<defaultThreads<<" min 1 max 4\noption name Specialists type check default true\noption name ThreatAnalysis type check default true\noption name UseNNUE type check default true\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 5.2.1\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name Threads type spin default "<<defaultThreads<<" min 1 max 4\noption name Specialists type check default true\noption name ThreatAnalysis type check default true\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="Threads"){try{threadCount=std::clamp(std::stoi(value),1,4);}catch(...){}}else if(name=="Specialists")specialistsEnabled=(value=="true"||value=="1");else if(name=="ThreatAnalysis")threatAnalysis=(value=="true"||value=="1");else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
  else if(cmd=="position"){stopAndJoin();std::string kind;in>>kind;Position cand;bool ok=false;if(kind=="startpos")ok=loadFen(cand,START_FEN);else if(kind=="fen"){std::string fen,part;for(int i=0;i<6&&in>>part;++i){if(i)fen+=' ';fen+=part;}ok=loadFen(cand,fen);}if(ok){std::vector<uint64_t> history;history.push_back(hash(cand));std::string tok;if(in>>tok&&tok=="moves")while(in>>tok){if(!applyUciMove(cand,tok)){ok=false;break;}history.push_back(hash(cand));}if(ok){pos=cand;gameHistory=std::move(history);}}}
  else if(cmd=="go"){stopAndJoin();stopSearch.store(false);if(ownBook){Move bm=findBookMove(pos);if(bm.from>=0){std::cout<<"bestmove "<<uciMove(bm)<<std::endl;continue;}}int depth=64,mt=0,wt=-1,bt=-1,wi=0,bi=0,mtg=0;uint64_t nodeLimit=0;bool infinite=false;std::string t;while(in>>t){if(t=="depth")in>>depth;else if(t=="movetime")in>>mt;else if(t=="wtime")in>>wt;else if(t=="btime")in>>bt;else if(t=="winc")in>>wi;else if(t=="binc")in>>bi;else if(t=="movestogo")in>>mtg;else if(t=="infinite")infinite=true;else if(t=="nodes")in>>nodeLimit;}
-  Position snapshot=pos;auto prior=gameHistory;const int workers=threadCount;const bool useSpecialists=specialistsEnabled;const uint8_t generation=++currentGeneration;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior,workers,generation,useSpecialists](){
+  Position snapshot=pos;auto prior=gameHistory;const int workers=threadCount;const bool useSpecialists=specialistsEnabled;const bool threatAnalysisEnabled=threatAnalysis;const uint8_t generation=++currentGeneration;worker=std::thread([snapshot,depth,mt,wt,bt,wi,bi,mtg,infinite,hashMB,nodeLimit,prior,workers,generation,useSpecialists,threatAnalysisEnabled](){
    const int maxDepth=std::clamp(depth,1,MAX_PLY-2);
    // Every search worker shares one hash table; initialize it before launching threads.
    const size_t workerHashMB=hashMB;
@@ -672,7 +676,7 @@ int main(int argc,char**argv){
     Searcher helper(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);
     helper.started=std::chrono::steady_clock::now();
     if(seeds.empty())return;
-    if(!useSpecialists||i==1){
+    if(!useSpecialists||i==1||!threatAnalysisEnabled){
      // Lazy-SMP helper: same root and shared TT, with a distinct root ordering hint.
      std::stable_sort(seeds.begin(),seeds.end(),[&](const Move&a,const Move&b){return helper.scoreMove(snapshot,a,{},0)>helper.scoreMove(snapshot,b,{},0);});
      const Move seed=seeds[(size_t)i%seeds.size()];
@@ -693,7 +697,7 @@ int main(int argc,char**argv){
     for(size_t n=0;n<shortlist;++n){
      if(stopSearch.load(std::memory_order_relaxed))return;
      const Move& candidate=seeds[n];const Position child=play(snapshot,candidate);
-     int score=-predictedOpponentThreatPenalty(child,snapshot.side);
+     int score=threatAnalysisEnabled?-predictedOpponentThreatPenalty(child,snapshot.side):0;
      if(snapshot.b[candidate.to]||candidate.ep)score+=staticExchange(snapshot,candidate);
      if(check(child,-snapshot.side))score+=35;
      if(i==3){
