@@ -147,7 +147,7 @@ def canonical_game_hash(game: chess.pgn.Game) -> str:
 def canonical_hash_from_pgn(pgn_text: str) -> str | None:
     """Read a stored PGN and return its canonical game hash."""
     game = chess.pgn.read_game(io.StringIO(pgn_text))
-    if game is None or game.errors:
+    if game is None or game.errors or not any(game.mainline_moves()):
         return None
     try:
         return canonical_game_hash(game)
