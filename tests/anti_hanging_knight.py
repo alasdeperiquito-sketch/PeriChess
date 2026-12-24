@@ -15,7 +15,7 @@ assert board.turn == chess.WHITE and board.piece_at(chess.E5) == chess.Piece(che
 proc = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT, text=True, bufsize=1)
 def send(s):
-    proc.stdin.write(s + "\\n")
+    proc.stdin.write(s + "\n")
     proc.stdin.flush()
 def until(prefix, timeout=30):
     end = time.time() + timeout
