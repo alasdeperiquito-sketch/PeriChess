@@ -67,13 +67,16 @@ jobs:
         run: |
           set -euo pipefail
           for THREADS in 1 2 3 4; do
-            python tests/nps_benchmark.py --engine build/perichess --movetime-ms 5000 --hash-mb 128 --threads "$THREADS" --output-dir "artifacts/nps/threads-$THREADS"
+            python tests/nps_benchmark.py --engine build/perichess --movetime-ms 5000 --hash-mb 128 --threads "$THREADS" --specialists hybrid --output-dir "artifacts/nps/hybrid-threads-$THREADS"
+          done
+          for THREADS in 2 4; do
+            python tests/nps_benchmark.py --engine build/perichess --movetime-ms 5000 --hash-mb 128 --threads "$THREADS" --specialists lazysmp --output-dir "artifacts/nps/lazysmp-threads-$THREADS"
           done
       - name: Upload NPS benchmark results
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-5.0-NPS-benchmark
+          name: PeriChess-5.2-parallelism-benchmark
           path: artifacts/nps/
           if-no-files-found: error
           retention-days: 30
