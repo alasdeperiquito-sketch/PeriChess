@@ -7,12 +7,29 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
+      - name: Download and embed trained PCNNUE01 candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/nnue/outer artifacts/nnue/model
+          curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/alasdeperiquito-sketch/PeriChess/actions/artifacts/17761532772/zip \
+            -o artifacts/nnue/outer.zip
+          unzip -oq artifacts/nnue/outer.zip -d artifacts/nnue/outer
+          unzip -oq artifacts/nnue/outer/PeriChess-NNUE-candidate.zip -d artifacts/nnue/model
+          python training/embed_nnue.py --input artifacts/nnue/model/perichess-stockfish-teacher.nnue --output src/nnue_embedded.hpp
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
