@@ -19,6 +19,9 @@
 #include <tuple>
 #include <vector>
 #include "bitboards.hpp"
+#if __has_include("nnue_embedded.hpp")
+#include "nnue_embedded.hpp"
+#endif
 
 namespace {
 constexpr int INF=32000, MATE=30000, MAX_PLY=128;
@@ -166,8 +169,17 @@ uint64_t hash(const Position&p){uint64_t h=Z.castle[p.castle];for(int s=0;s<128;
 std::vector<uint64_t> gameHistory;
 struct NNUE{
  bool loaded=false;std::array<float,768*64> emb{};std::array<float,32*64> hw{};std::array<float,32> hb{};std::array<float,32> ow{};float ob=0;
- bool load(const std::string&path){loaded=false;std::ifstream f(path,std::ios::binary);if(!f)return false;char magic[8];uint32_t h[4]{};f.read(magic,8);f.read((char*)h,16);if(!f||std::memcmp(magic,"PCNNUE01",8)||h[0]!=1||h[1]!=768||h[2]!=64||h[3]!=32)return false;
+ bool loadStream(std::istream& f){loaded=false;char magic[8];uint32_t h[4]{};f.read(magic,8);f.read((char*)h,16);if(!f||std::memcmp(magic,"PCNNUE01",8)||h[0]!=1||h[1]!=768||h[2]!=64||h[3]!=32)return false;
  f.read((char*)emb.data(),sizeof(emb));f.read((char*)hw.data(),sizeof(hw));f.read((char*)hb.data(),sizeof(hb));f.read((char*)ow.data(),sizeof(ow));f.read((char*)&ob,sizeof(ob));if(!f)return false;char extra;if(f.read(&extra,1))return false;auto finite=[](const auto& values){return std::all_of(values.begin(),values.end(),[](float x){return std::isfinite(x);});};if(!finite(emb)||!finite(hw)||!finite(hb)||!finite(ow)||!std::isfinite(ob))return false;loaded=true;return true;}
+ bool load(const std::string&path){std::ifstream f(path,std::ios::binary);return f&&loadStream(f);}
+ bool loadEmbedded(){
+#if __has_include("nnue_embedded.hpp")
+  const std::string bytes(reinterpret_cast<const char*>(kPeriChessNNUE),kPeriChessNNUESize);
+  std::istringstream f(bytes,std::ios::in|std::ios::binary);return loadStream(f);
+#else
+  loaded=false;return false;
+#endif
+ }
  int eval(const Position&p)const{float a[64]{};for(int pi=0;pi<12;++pi){uint64_t pieces=p.bb[pi];while(pieces){const int sq=std::countr_zero(pieces);pieces&=pieces-1;const int rel=(p.side==1?pi:(pi<6?pi+6:pi-6));const int featureSq=p.side==1?sq:((7-(sq>>3))*8+(sq&7));const float*r=&emb[(rel*64+featureSq)*64];for(int j=0;j<64;++j)a[j]+=r[j];}}
  float h[32];for(int i=0;i<32;++i){float z=hb[i];for(int j=0;j<64;++j)z+=hw[i*64+j]*a[j];h[i]=std::max(0.0f,z);}float out=ob;for(int i=0;i<32;++i)out+=ow[i]*h[i];return (int)std::lround(std::tanh(out)*1000.0f);}
 };
@@ -536,6 +548,8 @@ void stopAndJoin(){if(worker.joinable()){stopSearch.store(true);worker.join();}}
 }
 int main(int argc,char**argv){
  PeriBitboards::init();
+ network.loadEmbedded();
+ useNNUE=network.loaded;
  if(argc==2&&std::string(argv[1])=="--bitboard-selftest"){const bool ok=PeriBitboards::selfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
  if(argc==2&&std::string(argv[1])=="--eval-cache-selftest"){const bool ok=evalCacheSelfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
  if(argc==3&&std::string(argv[1])=="--threat-score-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<predictedOpponentThreatPenalty(p,-p.side)<<'\n';return 0;}
@@ -546,7 +560,7 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--moves-fen"){Position p;if(!loadFen(p,argv[2]))return 2;for(const auto&m:legal(p))std::cout<<uciMove(m)<<'\n';return 0;}
  Position pos;loadFen(pos,START_FEN);size_t hashMB=32;int threadCount=1;std::string nnuePath;std::string line;gameHistory.clear();gameHistory.push_back(hash(pos));
  while(std::getline(std::cin,line)){std::istringstream in(line);std::string cmd;in>>cmd;
- if(cmd=="uci"){std::cout<<"id name PeriChess 5.0.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name Threads type spin default 1 min 1 max 4\noption name ThreatAnalysis type check default true\noption name UseNNUE type check default false\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
+ if(cmd=="uci"){std::cout<<"id name PeriChess 5.2.0\nid author alasdeperiquito-sketch\noption name Hash type spin default 32 min 1 max 2048\noption name Threads type spin default 1 min 1 max 4\noption name ThreatAnalysis type check default true\noption name UseNNUE type check default true\noption name EvalFile type string default <empty>\noption name OwnBook type check default false\noption name BookFile type string default <empty>\noption name Clear Hash type button\nuciok"<<std::endl;}
  else if(cmd=="isready")std::cout<<"readyok"<<std::endl;
  else if(cmd=="setoption"){stopAndJoin();std::string a,b,name,value;in>>a;if(a=="name"){while(in>>b&&b!="value"){if(!name.empty())name+=' ';name+=b;}if(b=="value")std::getline(in,value);while(!value.empty()&&value.front()==' ')value.erase(value.begin());if(name=="Hash"){try{hashMB=std::clamp<size_t>(std::stoul(value),1,2048);}catch(...){}}else if(name=="Threads"){try{threadCount=std::clamp(std::stoi(value),1,4);}catch(...){}}else if(name=="ThreatAnalysis")threatAnalysis=(value=="true"||value=="1");else if(name=="UseNNUE")useNNUE=(value=="true"||value=="1");else if(name=="OwnBook")ownBook=(value=="true"||value=="1");else if(name=="BookFile"){if(!value.empty()&&!loadOpeningBook(value))std::cerr<<"info string opening book unavailable or empty"<<std::endl;}else if(name=="Clear Hash"){std::fill(globalTT.begin(),globalTT.end(),TTEntry{});}else if(name=="EvalFile"){nnuePath=value;if(!nnuePath.empty()){if(!network.load(nnuePath))std::cerr<<"info string NNUE load failed; classical evaluation remains available"<<std::endl;else std::cerr<<"info string NNUE loaded"<<std::endl;}}}}
  else if(cmd=="ucinewgame"){stopAndJoin();std::fill(globalTT.begin(),globalTT.end(),TTEntry{});loadFen(pos,START_FEN);gameHistory.clear();gameHistory.push_back(hash(pos));}
