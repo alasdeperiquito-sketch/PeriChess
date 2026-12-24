@@ -71,6 +71,7 @@ jobs:
         env:
           SUPABASE_URL: https://jpojxlmbetbkygryvnsg.supabase.co
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python training/evaluate_and_upload.py \
             --max-games "${{ inputs.max_games }}" \
