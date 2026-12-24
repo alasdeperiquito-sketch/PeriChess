@@ -217,7 +217,17 @@ def main() -> int:
         version = str(teacher.id.get("name", "Stockfish unknown"))
         report["stockfish_version"] = version
 
-        dataset = load_dataset("Lichess/standard-chess-games", split="train", streaming=True)
+        hf_token = os.getenv("HF_TOKEN", "").strip() or None
+        if hf_token:
+            print("Hugging Face authentication enabled.")
+        else:
+            print("HF_TOKEN not set; using public unauthenticated dataset access.")
+        dataset = load_dataset(
+            "Lichess/standard-chess-games",
+            split="train",
+            streaming=True,
+            token=hf_token,
+        )
         for row in dataset:
             built = make_game(row)
             if built is None:
