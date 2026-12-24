@@ -9,7 +9,9 @@ import sys
 import types
 
 # These modules are only needed by the trainer CLI, not by hash functions.
-sys.modules.setdefault("datasets", types.ModuleType("datasets"))
+datasets_stub = types.ModuleType("datasets")
+datasets_stub.load_dataset = lambda *args, **kwargs: None
+sys.modules.setdefault("datasets", datasets_stub)
 sys.modules.setdefault("requests", types.ModuleType("requests"))
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "training" / "evaluate_and_upload.py"
