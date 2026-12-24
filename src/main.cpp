@@ -428,8 +428,9 @@ struct Searcher{
   }
   return best;
  }
- Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite,bool report=true,Move preferredRoot={},bool forecast=true){
+ Move run(const Position&p,int maxDepth,int moveTime,int wtime,int btime,int winc,int binc,int movestogo,bool infinite,bool report=true,Move preferredRoot={},bool forecast=true,bool restrictRoot=false){
   auto root=legal(p);
+  if(restrictRoot&&preferredRoot.from>=0){root.erase(std::remove_if(root.begin(),root.end(),[&](const Move&m){return m.from!=preferredRoot.from||m.to!=preferredRoot.to||m.promotion!=preferredRoot.promotion;}),root.end());}
   if(root.empty())return{};
   rootBest=preferredRoot.from>=0?preferredRoot:root[0];
   timed=false;
@@ -447,7 +448,15 @@ struct Searcher{
    }
   }
   std::vector<std::pair<Move,int>> rootThreats;
-  if(forecast&&threatAnalysis){rootThreats.reserve(root.size());for(const Move& m:root){if(stopped())break;rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});}}
+  if(forecast&&threatAnalysis){
+   // Threat forecasting is expensive. Search every legal move normally, but run
+   // the reply forecast only for a bounded shortlist of the strongest ordered candidates.
+   auto forecastCandidates=root;
+   std::stable_sort(forecastCandidates.begin(),forecastCandidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
+   const size_t forecastLimit=std::min<size_t>(8,forecastCandidates.size());
+   rootThreats.reserve(forecastLimit);
+   for(size_t i=0;i<forecastLimit;++i){if(stopped())break;const Move&m=forecastCandidates[i];rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});}
+  }
   auto threatFor=[&](const Move& m){
    for(const auto& item:rootThreats)
     if(item.first.from==m.from&&item.first.to==m.to&&item.first.promotion==m.promotion)return item.second;
@@ -553,12 +562,22 @@ int main(int argc,char**argv){
    for(int i=1;i<workers;++i){helpers.emplace_back([&,i](){
     auto seeds=legal(snapshot);
     if(i==2){
-     // Tactical-defense specialist: rank root moves by opponent reply exposure and SEE.
-     if(!threatAnalysis)return;
+     // Tactical-defense specialist: only spend the expensive reply forecast on a
+     // small shortlist; the primary search still examines every legal root move.
+     if(!threatAnalysis||seeds.empty())return;
+     auto quickScore=[&](const Move&m){
+      int score=0;char victim=snapshot.b[m.to];if(m.ep)victim=snapshot.side==1?'p':'P';
+      if(victim)score+=basePieceValue(victim)*16-basePieceValue(snapshot.b[m.from]);
+      if(m.promotion)score+=basePieceValue(m.promotion)*8;
+      const Position child=play(snapshot,m);if(check(child,-snapshot.side))score+=500;
+      return score;
+     };
+     std::stable_sort(seeds.begin(),seeds.end(),[&](const Move&a,const Move&b){return quickScore(a)>quickScore(b);});
+     const size_t shortlist=std::min<size_t>(4,seeds.size());
      int bestScore=-INF;Move safest{};
-     for(const Move& candidate:seeds){
+     for(size_t n=0;n<shortlist;++n){
       if(stopSearch.load(std::memory_order_relaxed))return;
-      const Position child=play(snapshot,candidate);
+      const Move& candidate=seeds[n];const Position child=play(snapshot,candidate);
       int score=-predictedOpponentThreatPenalty(child,snapshot.side);
       if(snapshot.b[candidate.to]||candidate.ep)score+=staticExchange(snapshot,candidate);
       if(check(child,-snapshot.side))score+=35;
@@ -570,10 +589,13 @@ int main(int argc,char**argv){
     std::vector<TTEntry> localTT;
     Searcher helper(workerHashMB,localTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);
     helper.started=std::chrono::steady_clock::now();
-    Move seed=seeds.empty()?Move{}:seeds[(size_t)i%seeds.size()];
-    // Worker 1 explores independently; worker 3 specializes in opponent replies.
+    std::stable_sort(seeds.begin(),seeds.end(),[&](const Move&a,const Move&b){return helper.scoreMove(snapshot,a,{},0)>helper.scoreMove(snapshot,b,{},0);});
+    // Helpers no longer repeat the complete root search. Each searches one distinct
+    // root candidate and contributes a verified hint to the primary search.
+    const size_t seedIndex=std::min<size_t>(i==1?1:2,seeds.size()>0?seeds.size()-1:0);
+    Move seed=seeds.empty()?Move{}:seeds[seedIndex];
     const bool opponentReplyWorker=(i==3);
-    (void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed,opponentReplyWorker);
+    (void)helper.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,false,seed,opponentReplyWorker,true);
    });}
    Searcher primary(workerHashMB,globalTT,stopSearch,perWorkerNodes,prior,generation,&sharedRootHint,&sharedNodes);primary.started=std::chrono::steady_clock::now();Move m=primary.run(snapshot,maxDepth,mt,wt,bt,wi,bi,mtg,infinite,true);
    stopSearch.store(true);for(auto&h:helpers)if(h.joinable())h.join();

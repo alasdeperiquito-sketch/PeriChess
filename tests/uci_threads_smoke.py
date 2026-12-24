@@ -32,7 +32,7 @@ try:
         raise RuntimeError("Threads UCI option missing")
     if not any("option name ThreatAnalysis type check default true" in x for x in hello):
         raise RuntimeError("ThreatAnalysis UCI option missing")
-    for count in (1, 2, 4):
+    for count in (1, 2, 3, 4):
         send(f"setoption name Threads value {count}")
         send("setoption name ThreatAnalysis value true")
         send("ucinewgame")
