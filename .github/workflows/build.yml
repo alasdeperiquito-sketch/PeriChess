@@ -78,7 +78,7 @@ jobs:
         if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: PeriChess-5.2-parallelism-benchmark
+          name: PeriChess-5.2.2-parallelism-benchmark
           path: artifacts/nps/
           if-no-files-found: error
           retention-days: 30
@@ -104,7 +104,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
           Copy-Item build/Release/perichess.exe dist/PeriChess-Engine/PeriChess.exe
           @"
-          PeriChess Engine 5.2.1
+          PeriChess Engine 5.2.2
           Standalone UCI chess engine. No graphical interface is included.
           Use PeriChess.exe from a UCI-compatible chess GUI or a Lichess bot bridge.
           "@ | Set-Content dist/PeriChess-Engine/README.txt
