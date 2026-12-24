@@ -278,7 +278,7 @@ bool givesOpponentMateInOne(const Position&p,const Move&m){
  return false;
 }
 int evaluate(const Position&p){
- if(useNNUE&&network.loaded)return network.eval(p)+p.side*(kingSafetyPenalty(p,-1)-kingSafetyPenalty(p,1));
+ if(useNNUE&&network.loaded)return network.eval(p);
  int mg=p.baseMG,eg=p.baseEG,phase=p.phase;
  int pawns[2][8]{},bishops[2]{},rooksOnFile[2][8]{};
  int king[2]={-1,-1};
@@ -539,14 +539,21 @@ struct Searcher{
   {auto candidates=root;std::stable_sort(candidates.begin(),candidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});const size_t verifyCount=std::min<size_t>(12,candidates.size());for(size_t i=0;i<verifyCount&&!stopped();++i)if(givesOpponentMateInOne(p,candidates[i]))rootVetoes.push_back(candidates[i]);if(rootVetoes.size()>=root.size())rootVetoes.clear();}
   auto rootVetoed=[&](const Move&m){return std::any_of(rootVetoes.begin(),rootVetoes.end(),[&](const Move&v){return v.from==m.from&&v.to==m.to&&v.promotion==m.promotion;});};
   std::vector<std::pair<Move,int>> rootThreats;
+  // Cheap SEE-based hanging-piece scan covers every root move; expensive threat
+  // forecasting stays bounded to the best eight candidates.
+  rootThreats.reserve(root.size());
+  for(const Move&m:root){if(stopped())break;const int direct=directHangingPenalty(p,m);if(direct>0)rootThreats.push_back({m,direct});}
   if(forecast&&threatAnalysis){
-   // Threat forecasting is expensive. Search every legal move normally, but run
-   // the reply forecast only for a bounded shortlist of the strongest ordered candidates.
    auto forecastCandidates=root;
    std::stable_sort(forecastCandidates.begin(),forecastCandidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
    const size_t forecastLimit=std::min<size_t>(8,forecastCandidates.size());
-   rootThreats.reserve(forecastLimit);
-   for(size_t i=0;i<forecastLimit;++i){if(stopped())break;const Move&m=forecastCandidates[i];rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)+directHangingPenalty(p,m)});}
+   for(size_t i=0;i<forecastLimit;++i){
+    if(stopped())break;const Move&m=forecastCandidates[i];
+    const int predicted=predictedOpponentThreatPenalty(play(p,m),p.side);
+    auto found=std::find_if(rootThreats.begin(),rootThreats.end(),[&](const auto&x){return x.first.from==m.from&&x.first.to==m.to&&x.first.promotion==m.promotion;});
+    if(found==rootThreats.end()){if(predicted>0)rootThreats.push_back({m,predicted});}
+    else found->second=std::max(found->second,predicted);
+   }
   }
   auto threatFor=[&](const Move& m){
    for(const auto& item:rootThreats)
