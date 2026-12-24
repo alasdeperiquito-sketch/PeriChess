@@ -1,7 +1,7 @@
 name: Build PeriChess Engine
 on:
   push:
-    branches: [ main, perichess-5.2-architecture, perichess-5.2.1-corrections, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore, perichess-5.1-coordination ]
+    branches: [ main, perichess-5.2-architecture, perichess-5.2.1-corrections, perichess-5.2.2-work, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore, perichess-5.1-coordination ]
   pull_request:
     branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
   workflow_dispatch:
@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  PERICHESS_VERSION: 5.2.1
+  PERICHESS_VERSION: 5.2.2
 
 jobs:
   build:
@@ -32,7 +32,7 @@ jobs:
       - name: Install chess test dependency
         run: python -m pip install "python-chess==1.999"
       - name: Validate trainer syntax
-        run: python -m py_compile training/build_teacher_jsonl.py training/train_nnue.py training/train_nnue_teacher.py training/annotate_pgn_stockfish.py training/analyze_match_blunders.py training/upload_game.py training/watch_games.py training/embed_nnue.py training/extract_embed_nnue.py tests/nnue_accumulator_smoke.py tests/anti_hanging_knight.py
+        run: python -m py_compile training/build_teacher_jsonl.py training/train_nnue.py training/train_nnue_teacher.py training/annotate_pgn_stockfish.py training/analyze_match_blunders.py training/upload_game.py training/watch_games.py training/embed_nnue.py training/extract_embed_nnue.py training/evaluate_and_upload.py tests/test_training_dedupe.py tests/nnue_accumulator_smoke.py tests/anti_hanging_knight.py
       - name: Download trained NNUE candidate artifact
         uses: actions/download-artifact@v4
         with:
@@ -43,8 +43,7 @@ jobs:
           run-id: 51570903347
       - name: Embed PCNNUE01 into the native engine
         run: python training/extract_embed_nnue.py --archive artifacts/nnue/outer/PeriChess-NNUE-candidate.zip --output src/nnue_embedded.hpp
-      - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Verify canonical training deduplication\n        run: python tests/test_training_dedupe.py\n      - name: Configure CMake\n        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build UCI engine
         run: cmake --build build --config Release --parallel
       - name: Verify incremental NNUE accumulator
