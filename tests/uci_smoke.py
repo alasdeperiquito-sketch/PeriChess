@@ -28,6 +28,10 @@ try:
     hello = wait_for("uciok")
     if not any("option name Clear Hash type button" in line for line in hello):
         raise RuntimeError("Clear Hash UCI option was not advertised")
+    if not any("option name UseNNUE type check default false" in line for line in hello):
+        raise RuntimeError("Experimental NNUE must be opt-in by default")
+    if not any("option name ThreatAnalysis type check default true" in line for line in hello):
+        raise RuntimeError("ThreatAnalysis UCI option was not advertised")
     send("setoption name Clear Hash")
     send("ucinewgame")
     send("isready")
@@ -41,6 +45,8 @@ try:
     print("UCI handshake, Clear Hash, new-game reset and depth-5 search: OK (" + best[1] + ")")
 
     # Near the fifty-move threshold, search must still return a legal move.
+    send("setoption name Specialists value true")
+    send("setoption name ThreatAnalysis value false")
     send("position fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 99 1")
     send("go depth 4")
     endgame_output = wait_for("bestmove", timeout=60)
