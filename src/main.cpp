@@ -27,7 +27,9 @@ namespace {
 constexpr int INF=32000, MATE=30000, MAX_PLY=128;
 constexpr const char* START_FEN="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 struct Move { int from=-1,to=-1; char promotion=0; bool ep=false,castle=false; };
-struct Position { std::array<char,128> b{}; std::array<uint64_t,12> bb{}; int baseMG=0,baseEG=0,phase=0; int side=1,castle=15,ep=-1,half=0,full=1; };
+struct Position { std::array<char,128> b{}; std::array<uint64_t,12> bb{}; std::array<std::array<float,64>,2> nnueAcc{}; uint32_t nnueVersion=0; bool nnueAccValid=false; int baseMG=0,baseEG=0,phase=0; int side=1,castle=15,ep=-1,half=0,full=1; };
+void initNNUEAccumulator(Position&);
+void updateNNUEAccumulator(Position&,const Position&,const Move&);
 int color(char p){return !p?0:(std::isupper((unsigned char)p)?1:-1);}
 char lower(char p){return (char)std::tolower((unsigned char)p);}
 bool valid(int s){return s>=0&&s<128&&!(s&0x88);}
@@ -50,7 +52,7 @@ bool loadFen(Position&p,const std::string&fen){
  if(r!=0||f!=8)return false;if(stm=="w")p.side=1;else if(stm=="b")p.side=-1;else return false;
  if(rights!="-")for(char c:rights){if(c=='K')p.castle|=1;else if(c=='Q')p.castle|=2;else if(c=='k')p.castle|=4;else if(c=='q')p.castle|=8;else return false;}
  if(ep!="-"){p.ep=parseSq(ep);if(p.ep<0)return false;}in>>p.half>>p.full;
- int wk=0,bk=0;p.bb.fill(0);p.baseMG=p.baseEG=p.phase=0;for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){wk+=p.b[s]=='K';bk+=p.b[s]=='k';p.bb[bbIndex(p.b[s])]|=bbSquare(s);p.baseMG+=pieceBaseMG(p.b[s],s);p.baseEG+=pieceBaseEG(p.b[s],s);p.phase+=basePhase(p.b[s]);}return wk==1&&bk==1;
+ int wk=0,bk=0;p.bb.fill(0);p.baseMG=p.baseEG=p.phase=0;for(int s=0;s<128;++s)if(valid(s)&&p.b[s]){wk+=p.b[s]=='K';bk+=p.b[s]=='k';p.bb[bbIndex(p.b[s])]|=bbSquare(s);p.baseMG+=pieceBaseMG(p.b[s],s);p.baseEG+=pieceBaseEG(p.b[s],s);p.phase+=basePhase(p.b[s]);}if(wk!=1||bk!=1)return false;initNNUEAccumulator(p);return true;
 }
 int kingSq(const Position&p,int side){for(int s=0;s<128;++s)if(valid(s)&&p.b[s]==(side==1?'K':'k'))return s;return -1;}
 bool attacked(const Position&p,int t,int by){
@@ -82,7 +84,7 @@ Position play(const Position&p,const Move&m){
  const char placed=m.promotion?(p.side==1?(char)std::toupper((unsigned char)m.promotion):m.promotion):pc;
  n.bb[bbIndex(placed)]|=toBit;n.baseMG+=pieceBaseMG(placed,m.to);n.baseEG+=pieceBaseEG(placed,m.to);n.phase+=basePhase(placed);
  if(m.castle){const int rookFrom=m.to>m.from?m.from+3:m.from-4;const int rookTo=m.to>m.from?m.from+1:m.from-1;const char rook=p.side==1?'R':'r';n.bb[bbIndex(rook)]&=~bbSquare(rookFrom);n.bb[bbIndex(rook)]|=bbSquare(rookTo);n.baseMG-=pieceBaseMG(rook,rookFrom);n.baseEG-=pieceBaseEG(rook,rookFrom);n.baseMG+=pieceBaseMG(rook,rookTo);n.baseEG+=pieceBaseEG(rook,rookTo);}
- return n;
+ updateNNUEAccumulator(n,p,m);return n;
 }
 void pawnAdd(std::vector<Move>&v,int a,int b,bool ep=false){if(rankOf(b)==0||rankOf(b)==7)for(char c:std::string("qrbn"))v.push_back({a,b,c,ep,false});else v.push_back({a,b,0,ep,false});}
 std::vector<Move> pseudo(const Position&p){
@@ -168,9 +170,9 @@ int pieceIndex(char p){std::string x="PNBRQKpnbrqk";auto q=x.find(p);return q==s
 uint64_t hash(const Position&p){uint64_t h=Z.castle[p.castle];for(int s=0;s<128;++s)if(valid(s)&&p.b[s])h^=Z.piece[pieceIndex(p.b[s])][s];if(p.side==-1)h^=Z.side;if(p.ep>=0)h^=Z.ep[p.ep];return h;}
 std::vector<uint64_t> gameHistory;
 struct NNUE{
- bool loaded=false;std::array<float,768*64> emb{};std::array<float,32*64> hw{};std::array<float,32> hb{};std::array<float,32> ow{};float ob=0;
+ bool loaded=false;uint32_t version=0;std::array<float,768*64> emb{};std::array<float,32*64> hw{};std::array<float,32> hb{};std::array<float,32> ow{};float ob=0;
  bool loadStream(std::istream& f){loaded=false;char magic[8];uint32_t h[4]{};f.read(magic,8);f.read((char*)h,16);if(!f||std::memcmp(magic,"PCNNUE01",8)||h[0]!=1||h[1]!=768||h[2]!=64||h[3]!=32)return false;
- f.read((char*)emb.data(),sizeof(emb));f.read((char*)hw.data(),sizeof(hw));f.read((char*)hb.data(),sizeof(hb));f.read((char*)ow.data(),sizeof(ow));f.read((char*)&ob,sizeof(ob));if(!f)return false;char extra;if(f.read(&extra,1))return false;auto finite=[](const auto& values){return std::all_of(values.begin(),values.end(),[](float x){return std::isfinite(x);});};if(!finite(emb)||!finite(hw)||!finite(hb)||!finite(ow)||!std::isfinite(ob))return false;loaded=true;return true;}
+ f.read((char*)emb.data(),sizeof(emb));f.read((char*)hw.data(),sizeof(hw));f.read((char*)hb.data(),sizeof(hb));f.read((char*)ow.data(),sizeof(ow));f.read((char*)&ob,sizeof(ob));if(!f)return false;char extra;if(f.read(&extra,1))return false;auto finite=[](const auto& values){return std::all_of(values.begin(),values.end(),[](float x){return std::isfinite(x);});};if(!finite(emb)||!finite(hw)||!finite(hb)||!finite(ow)||!std::isfinite(ob))return false;loaded=true;++version;return true;}
  bool load(const std::string&path){std::ifstream f(path,std::ios::binary);return f&&loadStream(f);}
  bool loadEmbedded(){
 #if __has_include("nnue_embedded.hpp")
@@ -180,10 +182,36 @@ struct NNUE{
   loaded=false;return false;
 #endif
  }
- int eval(const Position&p)const{float a[64]{};for(int pi=0;pi<12;++pi){uint64_t pieces=p.bb[pi];while(pieces){const int sq=std::countr_zero(pieces);pieces&=pieces-1;const int rel=(p.side==1?pi:(pi<6?pi+6:pi-6));const int featureSq=p.side==1?sq:((7-(sq>>3))*8+(sq&7));const float*r=&emb[(rel*64+featureSq)*64];for(int j=0;j<64;++j)a[j]+=r[j];}}
- float h[32];for(int i=0;i<32;++i){float z=hb[i];for(int j=0;j<64;++j)z+=hw[i*64+j]*a[j];h[i]=std::max(0.0f,z);}float out=ob;for(int i=0;i<32;++i)out+=ow[i]*h[i];return (int)std::lround(std::tanh(out)*1000.0f);}
+ int denseEval(const float*a)const{float h[32];for(int i=0;i<32;++i){float z=hb[i];for(int j=0;j<64;++j)z+=hw[i*64+j]*a[j];h[i]=std::max(0.0f,z);}float out=ob;for(int i=0;i<32;++i)out+=ow[i]*h[i];return (int)std::lround(std::tanh(out)*1000.0f);}
+ int evalFull(const Position&p)const{float a[64]{};for(int pi=0;pi<12;++pi){uint64_t pieces=p.bb[pi];while(pieces){const int sq=std::countr_zero(pieces);pieces&=pieces-1;const int rel=(p.side==1?pi:(pi<6?pi+6:pi-6));const int featureSq=p.side==1?sq:((7-(sq>>3))*8+(sq&7));const float*r=&emb[(rel*64+featureSq)*64];for(int j=0;j<64;++j)a[j]+=r[j];}}return denseEval(a);}
+ int eval(const Position&p)const{return p.nnueAccValid&&p.nnueVersion==version?denseEval(p.nnueAcc[p.side==1?0:1].data()):evalFull(p);}
 };
-NNUE network;bool useNNUE=false;bool threatAnalysis=true;
+NNUE network;
+int nnuePieceIndex(char piece,int perspective){int pi=bbIndex(piece);if(pi<0)return -1;return perspective==1?pi:(pi<6?pi+6:pi-6);}
+int nnueFeatureSquare(int sq,int perspective){return perspective==1?sq:((7-(sq>>4))*8+(sq&7));}
+void nnueAdjust(std::array<float,64>&acc,char piece,int sq,int perspective,float sign){
+ if(!network.loaded||!piece||sq<0||!valid(sq))return;int pi=nnuePieceIndex(piece,perspective);int fs=nnueFeatureSquare(sq,perspective);const float*row=&network.emb[(pi*64+fs)*64];for(int j=0;j<64;++j)acc[j]+=sign*row[j];
+}
+void initNNUEAccumulator(Position&p){
+ p.nnueAcc={};p.nnueAccValid=network.loaded;p.nnueVersion=network.version;if(!network.loaded)return;
+ for(int sq=0;sq<128;++sq)if(valid(sq)&&p.b[sq])for(int perspective:{1,-1})nnueAdjust(p.nnueAcc[perspective==1?0:1],p.b[sq],sq,perspective,1.0f);
+}
+void updateNNUEAccumulator(Position&n,const Position&p,const Move&m){
+ n.nnueAcc=p.nnueAcc;n.nnueAccValid=p.nnueAccValid;n.nnueVersion=p.nnueVersion;
+ if(!network.loaded)return;
+ if(!p.nnueAccValid||p.nnueVersion!=network.version){initNNUEAccumulator(n);return;}
+ const char moving=p.b[m.from];const char captured=m.ep?(p.side==1?'p':'P'):p.b[m.to];
+ const char placed=m.promotion?(p.side==1?(char)std::toupper((unsigned char)m.promotion):m.promotion):moving;
+ for(int perspective:{1,-1}){
+  auto&acc=n.nnueAcc[perspective==1?0:1];
+  nnueAdjust(acc,moving,m.from,perspective,-1.0f);
+  if(captured)nnueAdjust(acc,captured,m.ep?m.to-p.side*16:m.to,perspective,-1.0f);
+  nnueAdjust(acc,placed,m.to,perspective,1.0f);
+  if(m.castle){const int rf=m.to>m.from?m.from+3:m.from-4;const int rt=m.to>m.from?m.from+1:m.from-1;const char rook=p.side==1?'R':'r';nnueAdjust(acc,rook,rf,perspective,-1.0f);nnueAdjust(acc,rook,rt,perspective,1.0f);}
+ }
+ n.nnueAccValid=true;n.nnueVersion=network.version;
+}
+bool useNNUE=false;bool threatAnalysis=true;
 // Optional human-curated opening book: one line per entry: <hex-zobrist> <uci-move> <weight>.
 std::vector<std::tuple<uint64_t,std::string,int>> openingBook;
 bool ownBook=false;
