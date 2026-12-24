@@ -536,13 +536,12 @@ struct Searcher{
   }
   // Root Validator vetoes only moves that demonstrably allow immediate checkmate.
   std::vector<Move> rootVetoes;
-  {auto candidates=root;std::stable_sort(candidates.begin(),candidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});const size_t verifyCount=std::min<size_t>(12,candidates.size());for(size_t i=0;i<verifyCount&&!stopped();++i)if(givesOpponentMateInOne(p,candidates[i]))rootVetoes.push_back(candidates[i]);if(rootVetoes.size()>=root.size())rootVetoes.clear();}
+  if(report){auto candidates=root;std::stable_sort(candidates.begin(),candidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});const size_t verifyCount=std::min<size_t>(12,candidates.size());for(size_t i=0;i<verifyCount&&!stopped();++i)if(givesOpponentMateInOne(p,candidates[i]))rootVetoes.push_back(candidates[i]);if(rootVetoes.size()>=root.size())rootVetoes.clear();}
   auto rootVetoed=[&](const Move&m){return std::any_of(rootVetoes.begin(),rootVetoes.end(),[&](const Move&v){return v.from==m.from&&v.to==m.to&&v.promotion==m.promotion;});};
   std::vector<std::pair<Move,int>> rootThreats;
   // Cheap SEE-based hanging-piece scan covers every root move; expensive threat
   // forecasting stays bounded to the best eight candidates.
-  rootThreats.reserve(root.size());
-  for(const Move&m:root){if(stopped())break;const int direct=directHangingPenalty(p,m);if(direct>0)rootThreats.push_back({m,direct});}
+  if(report){rootThreats.reserve(root.size());for(const Move&m:root){if(stopped())break;const int direct=directHangingPenalty(p,m);if(direct>0)rootThreats.push_back({m,direct});}}
   if(forecast&&threatAnalysis){
    auto forecastCandidates=root;
    std::stable_sort(forecastCandidates.begin(),forecastCandidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
