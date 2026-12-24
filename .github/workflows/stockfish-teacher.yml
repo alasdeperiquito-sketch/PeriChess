@@ -1,0 +1,87 @@
+name: Stockfish teacher — evaluate and upload
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_games:
+        description: "Number of Lichess CC0 games to evaluate"
+        required: true
+        type: choice
+        default: "100"
+        options:
+          - "100"
+          - "250"
+          - "500"
+          - "1000"
+      depth:
+        description: "Stockfish analysis depth"
+        required: true
+        type: choice
+        default: "10"
+        options:
+          - "8"
+          - "10"
+          - "12"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-stockfish-teacher
+  cancel-in-progress: false
+
+jobs:
+  evaluate-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Check out PeriChess
+        uses: actions/checkout@v4
+
+      - name: Install Stockfish
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          stockfish --version
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install evaluation dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "python-chess==1.999" "datasets==3.3.2" "requests==2.32.3"
+
+      - name: Check Supabase secret
+        env:
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          if [ -z "$SUPABASE_SECRET_KEY" ]; then
+            echo "::error::Missing repository secret SUPABASE_SECRET_KEY. Add the Supabase server-side secret key in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+
+      - name: Evaluate Lichess CC0 games with Stockfish and upload labels
+        env:
+          SUPABASE_URL: https://jpojxlmbetbkygryvnsg.supabase.co
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: |
+          python training/evaluate_and_upload.py \
+            --max-games "${{ inputs.max_games }}" \
+            --depth "${{ inputs.depth }}" \
+            --threads 2 \
+            --hash-mb 256 \
+            --batch-size 5 \
+            --report teacher-report.json
+
+      - name: Upload evaluation report
+        if: always() && hashFiles('teacher-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-Stockfish-Teacher-Report
+          path: teacher-report.json
+          if-no-files-found: warn
+          retention-days: 30
