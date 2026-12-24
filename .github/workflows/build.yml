@@ -87,7 +87,7 @@ jobs:
       - name: Verify e5 hanging-knight regression
         run: python tests/anti_hanging_knight.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify queen safety against a simple recapture
-        run: python tests/anti_hanging_queen.py "\${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
+        run: python tests/anti_hanging_queen.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify forced mate tactical positions
         run: python tests/tactical_smoke.py "${{ runner.os == 'Windows' && 'build/Release/perichess.exe' || 'build/perichess' }}"
       - name: Verify opponent threat prediction and king safety
