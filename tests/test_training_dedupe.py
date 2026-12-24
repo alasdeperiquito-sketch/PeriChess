@@ -5,6 +5,12 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 import unittest
+import sys
+import types
+
+# These modules are only needed by the trainer CLI, not by hash functions.
+sys.modules.setdefault("datasets", types.ModuleType("datasets"))
+sys.modules.setdefault("requests", types.ModuleType("requests"))
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "training" / "evaluate_and_upload.py"
 SPEC = importlib.util.spec_from_file_location("perichess_teacher", MODULE_PATH)
