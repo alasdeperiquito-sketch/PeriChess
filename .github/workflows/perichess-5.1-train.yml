@@ -1,0 +1,84 @@
+name: PeriChess 5.1 — coordination and Stockfish NNUE training
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/perichess-5.1-train.yml"
+  workflow_dispatch:
+    inputs:
+      max_games:
+        description: "Number of CC0 games to annotate"
+        required: true
+        default: "100"
+        type: choice
+        options: ["50", "100", "200"]
+      depth:
+        description: "Stockfish teacher depth"
+        required: true
+        default: "8"
+        type: choice
+        options: ["6", "8", "10"]
+      epochs:
+        description: "Training epochs"
+        required: true
+        default: "10"
+        type: choice
+        options: ["5", "10", "15"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-5.1-nnue-training
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout PeriChess 5.1 candidate
+        uses: actions/checkout@v4
+        with:
+          ref: perichess-5.1-coordination
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Stockfish and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y stockfish
+          python -m pip install --upgrade pip
+          python -m pip install python-chess==1.999 datasets==3.3.2 requests==2.32.3 numpy
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Build Stockfish-labelled CC0 dataset
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python training/build_teacher_jsonl.py \
+            --max-games "${{ inputs.max_games || '100' }}" \
+            --depth "${{ inputs.depth || '8' }}" \
+            --every-plies 2 --max-positions 12000 \
+            --output artifacts/teacher.jsonl --threads 2 --hash-mb 256
+      - name: Train NNUE candidate on GitHub runner
+        run: |
+          python training/train_nnue_teacher.py \
+            --input artifacts/teacher.jsonl \
+            --output artifacts/perichess-stockfish-teacher.nnue \
+            --epochs "${{ inputs.epochs || '10' }}" \
+            --batch-size 256 --learning-rate 0.0005 --min-games 10
+      - name: Package model candidate
+        run: |
+          cp artifacts/perichess-stockfish-teacher.nnue.json artifacts/nnue-metadata.json
+          cd artifacts
+          zip -9 PeriChess-NNUE-candidate.zip perichess-stockfish-teacher.nnue nnue-metadata.json teacher.json teacher.jsonl
+      - name: Upload training data and NNUE candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-5.1-NNUE-candidate
+          path: |
+            artifacts/PeriChess-NNUE-candidate.zip
+            artifacts/teacher.json
+          if-no-files-found: error
+          retention-days: 30
