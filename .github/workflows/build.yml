@@ -2,6 +2,14 @@ name: Build PeriChess
 on:
   push:
     branches: [ main ]
+    paths:
+      - 'src/**'
+      - 'CMakeLists.txt'
+      - 'desktop/**'
+      - 'android-oex/**'
+      - 'engines/**'
+      - 'installer/**'
+      - '.github/workflows/build.yml'
   pull_request:
     branches: [ main ]
   workflow_dispatch:
@@ -96,7 +104,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Publish update release
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        if: runner.os == 'Windows' && github.event_name != 'pull_request' && github.ref != 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.PERICHESS_VERSION }}
