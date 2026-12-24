@@ -7,6 +7,10 @@ on:
     branches: [ architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.3-threat-defense ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   build-android:
     runs-on: ubuntu-latest
