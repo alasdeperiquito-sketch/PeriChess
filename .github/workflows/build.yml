@@ -1,7 +1,7 @@
 name: Build PeriChess Engine
 on:
   push:
-    branches: [ main, perichess-5.2-architecture, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore, perichess-5.1-coordination ]
+    branches: [ main, perichess-5.2-architecture, perichess-5.2.1-corrections, architecture-2.0, perichess-2.0, perichess-2.1, perichess-2.2, perichess-3.0-strength, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense, perichess-5.0-quadcore, perichess-5.1-coordination ]
   pull_request:
     branches: [ main, architecture-2.0, perichess-2.1, perichess-3.1-material-awareness, perichess-4.0-complete-roadmap, perichess-4.1-opponent-intelligence, perichess-4.3-threat-defense ]
   workflow_dispatch:
@@ -15,7 +15,7 @@ permissions:
   actions: read
 
 env:
-  PERICHESS_VERSION: 5.2.0
+  PERICHESS_VERSION: 5.2.1
 
 jobs:
   build:
@@ -100,7 +100,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist/PeriChess-Engine | Out-Null
           Copy-Item build/Release/perichess.exe dist/PeriChess-Engine/PeriChess.exe
           @"
-          PeriChess Engine 4.1.0
+          PeriChess Engine 5.2.1
           Standalone UCI chess engine. No graphical interface is included.
           Use PeriChess.exe from a UCI-compatible chess GUI or a Lichess bot bridge.
           "@ | Set-Content dist/PeriChess-Engine/README.txt
