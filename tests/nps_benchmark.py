@@ -109,7 +109,7 @@ def main():
 
     values = [row["nps"] for row in results]
     summary = {
-        "engine": "PeriChess 5.2.0",
+        "engine": "PeriChess 5.2.2",
         "runner": "GitHub-hosted runner; hardware varies",
         "hash_mb": args.hash_mb,
         "threads": args.threads,
