@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -130,6 +131,78 @@ def analyze_game(
     return records
 
 
+
+def canonical_game_hash(game: chess.pgn.Game) -> str:
+    """Hash the actual standard-chess game, independent of PGN headers/comments."""
+    board = game.board()
+    identity = [board.fen()]
+    for move in game.mainline_moves():
+        if move not in board.legal_moves:
+            raise ValueError(f"Illegal move in PGN while hashing: {move.uci()}")
+        identity.append(move.uci())
+        board.push(move)
+    return hashlib.sha256(" ".join(identity).encode("utf-8")).hexdigest()
+
+
+def canonical_hash_from_pgn(pgn_text: str) -> str | None:
+    """Read a stored PGN and return its canonical game hash."""
+    game = chess.pgn.read_game(io.StringIO(pgn_text))
+    if game is None or game.errors:
+        return None
+    try:
+        return canonical_game_hash(game)
+    except ValueError:
+        return None
+
+
+def fetch_existing_hashes(
+    session: requests.Session,
+    url: str,
+    secret: str,
+    page_size: int = 500,
+) -> set[str]:
+    """Load canonical identities from stored PGNs, preserving legacy hash compatibility."""
+    endpoint = url.rstrip("/") + "/rest/v1/engine_games"
+    base_headers = {
+        "apikey": secret,
+        "Accept": "application/json",
+        "Range-Unit": "items",
+    }
+    hashes: set[str] = set()
+    offset = 0
+    while True:
+        headers = {**base_headers, "Range": f"{offset}-{offset + page_size - 1}"}
+        response = session.get(
+            endpoint,
+            params={"select": "id,pgn,pgn_sha256", "order": "id.asc"},
+            headers=headers,
+            timeout=60,
+        )
+        if response.status_code in (401, 403):
+            raise RuntimeError(
+                "Supabase rejected SUPABASE_SECRET_KEY while reading existing game hashes."
+            )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise RuntimeError("Unexpected Supabase response while reading existing games.")
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            legacy_hash = str(item.get("pgn_sha256") or "")
+            if legacy_hash:
+                hashes.add(legacy_hash)
+            stored_pgn = item.get("pgn")
+            if isinstance(stored_pgn, str) and stored_pgn:
+                canonical = canonical_hash_from_pgn(stored_pgn)
+                if canonical:
+                    hashes.add(canonical)
+        if len(payload) < page_size:
+            break
+        offset += page_size
+    return hashes
+
+
 def post_batch(
     session: requests.Session,
     url: str,
@@ -155,8 +228,10 @@ def post_batch(
                 time.sleep(2 ** attempt)
                 continue
             response.raise_for_status()
-            payload = response.json() if response.content else []
-            return len(payload) if isinstance(payload, list) else 0
+            payload = response.json() if response.content else None
+            if not isinstance(payload, list):
+                raise RuntimeError("Supabase did not return inserted rows; cannot verify upload count.")
+            return len(payload)
         except requests.RequestException:
             if attempt == 3:
                 raise
@@ -189,7 +264,7 @@ def main() -> int:
         print("Stockfish binary not found on runner.", file=sys.stderr)
         return 2
 
-    accepted = skipped = inserted = positions_total = 0
+    accepted = skipped = duplicates = inserted = positions_total = 0
     batches: list[dict[str, Any]] = []
     report: dict[str, Any] = {
         "source": SOURCE,
@@ -198,13 +273,18 @@ def main() -> int:
         "stockfish_binary": engine_path,
         "games_evaluated": 0,
         "games_skipped": 0,
+        "duplicates_skipped": 0,
+        "existing_games_before_run": 0,
         "rows_inserted": 0,
         "positions_evaluated": 0,
         "labels": {"best_or_good": 0, "inaccuracy": 0, "mistake": 0, "blunder": 0},
     }
 
     session = requests.Session()
-    print(f"Starting Stockfish teacher: depth={args.depth}, threads={args.threads}, target={args.max_games}")
+    existing_hashes = fetch_existing_hashes(session, url, secret)
+    report["existing_games_before_run"] = len(existing_hashes)
+    print(f"Found {len(existing_hashes)} existing games; duplicate PGNs will be skipped before Stockfish analysis.")
+    print(f"Starting Stockfish teacher: depth={args.depth}, threads={args.threads}, target={args.max_games} new games")
     with chess.engine.SimpleEngine.popen_uci(engine_path, timeout=120) as teacher:
         options = teacher.options
         config: dict[str, Any] = {}
@@ -217,14 +297,27 @@ def main() -> int:
         version = str(teacher.id.get("name", "Stockfish unknown"))
         report["stockfish_version"] = version
 
-        dataset = load_dataset("Lichess/standard-chess-games", split="train", streaming=True)
+        hf_token = os.getenv("HF_TOKEN", "").strip() or None
+        if hf_token:
+            print("Hugging Face authentication enabled.")
+        else:
+            print("HF_TOKEN not set; using public unauthenticated dataset access.")
+        dataset = load_dataset(
+            "Lichess/standard-chess-games",
+            split="train",
+            streaming=True,
+            token=hf_token,
+        )
         for row in dataset:
             built = make_game(row)
             if built is None:
                 skipped += 1
                 continue
             game, pgn = built
-            digest = hashlib.sha256(pgn.encode("utf-8")).hexdigest()
+            digest = canonical_game_hash(game)
+            if digest in existing_hashes:
+                duplicates += 1
+                continue
             game_id = digest[:20]
             try:
                 positions = analyze_game(game, teacher, args.depth, game_id)
@@ -251,12 +344,13 @@ def main() -> int:
                 "pgn_sha256": digest,
             })
             accepted += 1
+            existing_hashes.add(digest)
 
             if len(batches) >= args.batch_size:
                 inserted += post_batch(session, url, secret, batches)
                 batches.clear()
             if accepted % 25 == 0:
-                print(f"Progress: games={accepted}/{args.max_games}, skipped={skipped}, positions={positions_total}, inserted={inserted}")
+                print(f"Progress: new_games={accepted}/{args.max_games}, duplicates={duplicates}, invalid_skipped={skipped}, positions={positions_total}, inserted={inserted}")
             if accepted >= args.max_games:
                 break
 
@@ -266,6 +360,7 @@ def main() -> int:
     report.update({
         "games_evaluated": accepted,
         "games_skipped": skipped,
+        "duplicates_skipped": duplicates,
         "rows_inserted": inserted,
         "positions_evaluated": positions_total,
     })
