@@ -33,6 +33,8 @@ jobs:
           path: artifacts/nnue
       - name: Extract and embed model
         run: |
+          mkdir -p artifacts/nnue/candidate
+          unzip -q artifacts/nnue/PeriChess-NNUE-candidate.zip -d artifacts/nnue/candidate
           python training/extract_embed_nnue.py --archive artifacts/nnue/PeriChess-NNUE-candidate.zip --output src/nnue_embedded.hpp
       - name: Set up Python and chess dependency
         uses: actions/setup-python@v5
