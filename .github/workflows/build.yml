@@ -43,7 +43,10 @@ jobs:
           run-id: 51570903347
       - name: Embed PCNNUE01 into the native engine
         run: python training/extract_embed_nnue.py --archive artifacts/nnue/outer/PeriChess-NNUE-candidate.zip --output src/nnue_embedded.hpp
-      - name: Verify canonical training deduplication\n        run: python tests/test_training_dedupe.py\n      - name: Configure CMake\n        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Verify canonical training deduplication
+        run: python tests/test_training_dedupe.py
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build UCI engine
         run: cmake --build build --config Release --parallel
       - name: Verify incremental NNUE accumulator
