@@ -630,6 +630,7 @@ int main(int argc,char**argv){
  network.loadEmbedded();
  useNNUE=network.loaded;
  if(argc==2&&std::string(argv[1])=="--nnue-embedded-selftest"){std::cout<<(network.loaded?"embedded-nnue-ok":"embedded-nnue-missing")<<'\n';return network.loaded?0:1;}
+ if(argc==2&&std::string(argv[1])=="--nnue-accumulator-selftest"){const bool ok=nnueAccumulatorSelfTest();std::cout<<(ok?"nnue-accumulator-ok":"nnue-accumulator-failed")<<std::endl;return ok?0:1;}
  if(argc==2&&std::string(argv[1])=="--bitboard-selftest"){const bool ok=PeriBitboards::selfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
  if(argc==2&&std::string(argv[1])=="--eval-cache-selftest"){const bool ok=evalCacheSelfTest();std::cout<<(ok?"ok":"failed")<<'\n';return ok?0:1;}
  if(argc==3&&std::string(argv[1])=="--threat-score-fen"){Position p;if(!loadFen(p,argv[2]))return 2;std::cout<<predictedOpponentThreatPenalty(p,-p.side)<<'\n';return 0;}
