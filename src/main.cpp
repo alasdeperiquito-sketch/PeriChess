@@ -541,14 +541,14 @@ struct Searcher{
     deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);
    }
   }
-   // UTS is evaluated once per root candidate and shared by root ordering and
-   // the mate-safety validator. With ThreatAnalysis off, retain the bounded mate scan.
+   // UTS is evaluated once for the top twelve root candidates and shared by
+   // root ordering and the mate-safety validator; this bounds its overhead.
    std::vector<Move> rootVetoes;
    std::vector<std::pair<Move,int>> rootThreats;
    if(report&&forecast){
     auto candidates=root;
     std::stable_sort(candidates.begin(),candidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
-    const size_t verifyCount=threatAnalysis?candidates.size():std::min<size_t>(12,candidates.size());
+    const size_t verifyCount=std::min<size_t>(12,candidates.size());
     rootThreats.reserve(candidates.size());
     for(size_t i=0;i<verifyCount&&!stopped();++i){
      const Move&m=candidates[i];
