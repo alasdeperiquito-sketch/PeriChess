@@ -295,8 +295,44 @@ int evaluate(const Position&p){
 }
 bool hasNonPawnMaterial(const Position&p,int side){for(int s=0;s<128;++s)if(valid(s)&&color(p.b[s])==side){char t=lower(p.b[s]);if(t=='n'||t=='b'||t=='r'||t=='q')return true;}return false;}
 Position makeNullMove(const Position&p){Position n=p;n.side=-p.side;n.ep=-1;++n.half;if(p.side==-1)++n.full;return n;}
-struct TTEntry{uint64_t key=0;Move best{};int score=0,depth=-1,bound=0;uint8_t generation=0;};
-// Keep the hash table alive across consecutive UCI searches.
+struct TTData{uint64_t key=0;Move best{};int score=0,depth=-1,bound=0;uint8_t generation=0;bool valid=false;};
+struct TTEntry{
+ std::atomic<uint64_t> data{0},keyXor{0};
+ TTEntry()=default;
+ TTEntry(const TTEntry&o){data.store(o.data.load(std::memory_order_relaxed),std::memory_order_relaxed);keyXor.store(o.keyXor.load(std::memory_order_relaxed),std::memory_order_relaxed);}
+ TTEntry& operator=(const TTEntry&o){if(this!=&o){data.store(o.data.load(std::memory_order_relaxed),std::memory_order_relaxed);keyXor.store(o.keyXor.load(std::memory_order_relaxed),std::memory_order_relaxed);}return *this;}
+ static uint64_t pack(const TTData&v){
+  auto promo=[](char p)->uint64_t{switch(std::tolower((unsigned char)p)){case 'n':return 1;case 'b':return 2;case 'r':return 3;case 'q':return 4;default:return 0;}};
+  uint64_t x=(uint64_t)(v.best.from&127)|((uint64_t)(v.best.to&127)<<7)|(promo(v.best.promotion)<<14)|((uint64_t)v.best.ep<<18)|((uint64_t)v.best.castle<<19);
+  x|=((uint64_t)(uint16_t)(int16_t)std::clamp(v.score,-32768,32767)<<20);
+  x|=((uint64_t)std::clamp(v.depth,0,255)<<36)|((uint64_t)(v.bound&3)<<44)|((uint64_t)v.generation<<46)|((uint64_t)v.valid<<54);
+  return x;
+ }
+ static TTData unpack(uint64_t x,uint64_t k){
+  TTData v;v.key=k;v.best.from=(int)(x&127);v.best.to=(int)((x>>7)&127);
+  switch((x>>14)&15){case 1:v.best.promotion='n';break;case 2:v.best.promotion='b';break;case 3:v.best.promotion='r';break;case 4:v.best.promotion='q';break;default:v.best.promotion=0;}
+  v.best.ep=((x>>18)&1)!=0;v.best.castle=((x>>19)&1)!=0;
+  v.score=(int)(int16_t)((x>>20)&0xffff);v.depth=(int)((x>>36)&255);v.bound=(int)((x>>44)&3);v.generation=(uint8_t)((x>>46)&255);v.valid=((x>>54)&1)!=0;return v;
+ }
+ bool read(uint64_t wanted,TTData&out)const{
+  const uint64_t d=data.load(std::memory_order_acquire);
+  const uint64_t kx=keyXor.load(std::memory_order_acquire);
+  if(!d||kx!=(wanted^d))return false;
+  out=unpack(d,wanted);return out.valid;
+ }
+ TTData readAny()const{
+  const uint64_t d=data.load(std::memory_order_relaxed);
+  const uint64_t kx=keyXor.load(std::memory_order_relaxed);
+  if(!d)return{};
+  return unpack(d,kx^d);
+ }
+ void store(uint64_t key,const TTData&v){
+  const uint64_t d=pack(v);
+  data.store(d,std::memory_order_relaxed);
+  keyXor.store(key^d,std::memory_order_release);
+ }
+};
+// A two-atomic XOR signature rejects mixed key/data reads without locking search threads.
 std::vector<TTEntry> globalTT;uint8_t currentGeneration=0;
 std::mutex outputMutex;
 struct Searcher{
@@ -353,28 +389,26 @@ struct Searcher{
   const int originalAlpha=alpha;
   const size_t clusterCount=std::max<size_t>(1,tt.size()/4);
   const size_t clusterBase=(key%clusterCount)*4;
-  TTEntry* selected=nullptr;
-  TTEntry* replacement=nullptr;
-  int worstQuality=1000000;
+  size_t selectedIndex=clusterBase;bool selectedMatch=false;int worstQuality=1000000;
   for(size_t i=0;i<4;++i){
-   TTEntry& candidate=tt[clusterBase+i];
-   if(candidate.key==key){selected=&candidate;break;}
-   if(candidate.key==0){selected=&candidate;break;}
-   const int age=(uint8_t)(generation-candidate.generation);
-   const int quality=candidate.depth-age*8;
-   if(quality<worstQuality){worstQuality=quality;replacement=&candidate;}
+   const size_t idx=clusterBase+i;TTData candidate;
+   if(tt[idx].read(key,candidate)){selectedIndex=idx;selectedMatch=true;break;}
+   const TTData any=tt[idx].readAny();
+   if(!any.valid){selectedIndex=idx;worstQuality=-1000000;break;}
+   const int age=(uint8_t)(generation-any.generation);
+   const int quality=any.depth-age*8;
+   if(quality<worstQuality){worstQuality=quality;selectedIndex=idx;}
   }
-  if(!selected)selected=replacement;
-  TTEntry&e=*selected;
+  TTData entryData;const bool entryMatch=tt[selectedIndex].read(key,entryData);
   Move ttMove{};
-  if(e.key==key){
-   ttMove=e.best;
-   int cached=e.score;
+  if(entryMatch){
+   ttMove=entryData.best;
+   int cached=entryData.score;
    if(cached>MATE-1000)cached-=ply;else if(cached< -MATE+1000)cached+=ply;
-   if(e.depth>=depth){
-    if(e.bound==0)return cached;
-    if(e.bound==1&&cached<=alpha)return cached;
-    if(e.bound==2&&cached>=beta)return cached;
+   if(entryData.depth>=depth){
+    if(entryData.bound==0)return cached;
+    if(entryData.bound==1&&cached<=alpha)return cached;
+    if(entryData.bound==2&&cached>=beta)return cached;
    }
   }
   const int staticEval=chk?-INF:evaluate(p);
@@ -431,12 +465,15 @@ struct Searcher{
    }
   }
   if(searched==0)best=staticEval;
-  const int entryAge=(uint8_t)(generation-e.generation);
+  const TTData latest=tt[selectedIndex].readAny();
+  const int entryAge=(uint8_t)(generation-latest.generation);
   const int replacementMargin=entryAge>1?8:2;
-  if(e.key==key||e.key==0||depth>=e.depth-replacementMargin){
+  if(entryMatch||!latest.valid||depth>=latest.depth-replacementMargin){
    int stored=best;
    if(stored>MATE-1000)stored+=ply;else if(stored< -MATE+1000)stored-=ply;
-   e={key,bestMove,stored,depth,(best<=originalAlpha?1:(best>=beta?2:0)),generation};
+   TTData value;value.key=key;value.best=bestMove;value.score=stored;value.depth=depth;
+   value.bound=(best<=originalAlpha?1:(best>=beta?2:0));value.generation=generation;value.valid=true;
+   tt[selectedIndex].store(key,value);
   }
   return best;
  }
