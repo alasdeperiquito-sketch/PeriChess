@@ -267,6 +267,11 @@ int kingSafetyPenalty(const Position&p,int side){
  penalty+=nearbyHeavy;
  return std::min(penalty,320);
 }
+bool givesOpponentMateInOne(const Position&p,const Move&m){
+ const Position child=play(p,m);auto replies=legal(child);if(replies.empty())return false;
+ for(const Move&r:replies){const Position after=play(child,r);if(check(after,p.side)&&legal(after).empty())return true;}
+ return false;
+}
 int evaluate(const Position&p){
  if(useNNUE&&network.loaded)return network.eval(p)+p.side*(kingSafetyPenalty(p,-1)-kingSafetyPenalty(p,1));
  int mg=p.baseMG,eg=p.baseEG,phase=p.phase;
@@ -524,6 +529,10 @@ struct Searcher{
     deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);
    }
   }
+  // Root Validator vetoes only moves that demonstrably allow immediate checkmate.
+  std::vector<Move> rootVetoes;
+  {auto candidates=root;std::stable_sort(candidates.begin(),candidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});const size_t verifyCount=std::min<size_t>(12,candidates.size());for(size_t i=0;i<verifyCount&&!stopped();++i)if(givesOpponentMateInOne(p,candidates[i]))rootVetoes.push_back(candidates[i]);if(rootVetoes.size()>=root.size())rootVetoes.clear();}
+  auto rootVetoed=[&](const Move&m){return std::any_of(rootVetoes.begin(),rootVetoes.end(),[&](const Move&v){return v.from==m.from&&v.to==m.to&&v.promotion==m.promotion;});};
   std::vector<std::pair<Move,int>> rootThreats;
   if(forecast&&threatAnalysis){
    // Threat forecasting is expensive. Search every legal move normally, but run
@@ -561,6 +570,7 @@ struct Searcher{
     Move candidate=rootBest;
     int searched=0;
     for(const Move&m:ordered){
+     if(rootVetoed(m))continue;
      const Position child=play(p,m);
      int score;
      if(searched==0)score=-search(child,d-1,-beta,-rootAlpha,1);
@@ -600,6 +610,10 @@ struct Searcher{
  }
  std::chrono::steady_clock::time_point started;
 };
+bool nnueAccumulatorSelfTest(){
+ if(!network.loaded)return false;Position p;if(!loadFen(p,START_FEN))return false;uint64_t rng=0x9e3779b97f4a7c15ULL;
+ for(int ply=0;ply<1200;++ply){if(!p.nnueAccValid||p.nnueVersion!=network.version)return false;const int incremental=network.eval(p),full=network.evalFull(p);if(std::abs(incremental-full)>2)return false;auto ms=legal(p);if(ms.empty()){if(!loadFen(p,START_FEN))return false;continue;}rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;p=play(p,ms[(size_t)(rng%ms.size())]);}return true;
+}
 bool evalCacheSelfTest(){
  auto validCache=[](const Position&p){return p.baseMG==recomputeBaseMG(p)&&p.baseEG==recomputeBaseEG(p)&&p.phase==recomputePhase(p);};
  const char* fens[]={START_FEN,"r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1","4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1","4k3/P7/8/8/8/8/8/4K3 w - - 0 1","r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1"};
