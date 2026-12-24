@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a reproducible, color-balanced PeriChess vs Stockfish 13 match."""
+"""Run a reproducible, color-balanced PeriChess 5.2.2 vs Stockfish 13 match."""
 from __future__ import annotations
 
 import argparse
@@ -20,8 +20,8 @@ def main() -> int:
     parser.add_argument("--hash-mb", type=int, default=32)
     parser.add_argument("--threads", type=int, choices=(1, 2, 3, 4), default=1)
     parser.add_argument("--max-plies", type=int, default=300)
-    parser.add_argument("--pgn", type=Path, default=Path("artifacts/perichess-vs-stockfish13.pgn"))
-    parser.add_argument("--summary", type=Path, default=Path("artifacts/match-summary.json"))
+    parser.add_argument("--pgn", type=Path, default=Path("artifacts/perichess-5.2.2-vs-stockfish13.pgn"))
+    parser.add_argument("--summary", type=Path, default=Path("artifacts/match-summary-5.2.2.json"))
     args = parser.parse_args()
     if args.games < 2 or args.games % 2:
         parser.error("--games must be an even number of at least 2 so colors are balanced")
@@ -61,12 +61,12 @@ def main() -> int:
                     raise RuntimeError(f"Invalid test opening move {uci}")
                 board.push(move)
             game = chess.pgn.Game()
-            game.headers["Event"] = "PeriChess 5.0.0 vs Stockfish 13"
+            game.headers["Event"] = "PeriChess 5.2.2 vs Stockfish 13"
             game.headers["Site"] = "GitHub Actions"
             game.headers["Round"] = str(index + 1)
             game.headers["OpeningSeed"] = " ".join(opening)
-            game.headers["White"] = "PeriChess 4.2.0" if perichess_white else "Stockfish 13"
-            game.headers["Black"] = "Stockfish 13" if perichess_white else "PeriChess 4.2.0"
+            game.headers["White"] = "PeriChess 5.2.2" if perichess_white else "Stockfish 13"
+            game.headers["Black"] = "Stockfish 13" if perichess_white else "PeriChess 5.2.2"
             game.headers["TimeControl"] = f"{args.move_time:g}s/move"
             game.headers["Termination"] = "normal"
             node = game
@@ -102,7 +102,7 @@ def main() -> int:
 
     args.pgn.write_text("\n\n".join(pgn_games) + "\n", encoding="utf-8")
     summary = {
-        "perichess_version": "5.0.0",
+        "perichess_version": "5.2.2",
         "opponent": "Stockfish 13",
         "games": args.games,
         "move_time_seconds": args.move_time,
