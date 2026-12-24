@@ -30,6 +30,8 @@ try:
     hello = read_until("uciok")
     if not any("option name Threads type spin default 1 min 1 max 4" in x for x in hello):
         raise RuntimeError("Threads UCI option missing")
+    if not any("option name Specialists type check default true" in x for x in hello):
+        raise RuntimeError("Specialists UCI option missing")
     if not any("option name ThreatAnalysis type check default true" in x for x in hello):
         raise RuntimeError("ThreatAnalysis UCI option missing")
     for count in (1, 2, 3, 4):
@@ -59,6 +61,16 @@ try:
         if not info_nodes or info_nodes[-1] <= 0 or info_nodes[-1] > 4000:
             raise RuntimeError(f"Threads={count}: shared node limit accounting failed: {info_nodes!r}")
         print(f"Threads={count}: shared node budget OK ({info_nodes[-1]} nodes)")
+    send("setoption name Threads value 4")
+    send("setoption name Specialists value false")
+    send("ucinewgame")
+    send("position startpos")
+    send("go depth 4")
+    pure_smp = read_until("bestmove")
+    if not any(x.startswith("bestmove ") and not x.endswith("0000") for x in pure_smp):
+        raise RuntimeError("Pure Lazy SMP mode failed to return a legal bestmove")
+    print("Threads=4 pure Lazy SMP mode: UCI search OK")
+
     send("position startpos")
     send("go infinite")
     time.sleep(0.15)
