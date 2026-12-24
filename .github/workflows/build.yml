@@ -34,6 +34,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Download trained NNUE candidate artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: PeriChess-5.1-NNUE-candidate
+          path: artifacts/nnue/outer
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 51570903347
+      - name: Embed PCNNUE01 into the native engine
+        run: python training/extract_embed_nnue.py --archive artifacts/nnue/outer/PeriChess-NNUE-candidate.zip --output src/nnue_embedded.hpp
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - name: Build engine
