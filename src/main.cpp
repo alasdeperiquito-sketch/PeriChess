@@ -188,7 +188,7 @@ struct NNUE{
 };
 NNUE network;
 int nnuePieceIndex(char piece,int perspective){int pi=bbIndex(piece);if(pi<0)return -1;return perspective==1?pi:(pi<6?pi+6:pi-6);}
-int nnueFeatureSquare(int sq,int perspective){return perspective==1?sq:((7-(sq>>4))*8+(sq&7));}
+int nnueFeatureSquare(int sq,int perspective){return perspective==1?((sq>>4)*8+(sq&7)):((7-(sq>>4))*8+(sq&7));}
 void nnueAdjust(std::array<float,64>&acc,char piece,int sq,int perspective,float sign){
  if(!network.loaded||!piece||sq<0||!valid(sq))return;int pi=nnuePieceIndex(piece,perspective);int fs=nnueFeatureSquare(sq,perspective);const float*row=&network.emb[(pi*64+fs)*64];for(int j=0;j<64;++j)acc[j]+=sign*row[j];
 }
