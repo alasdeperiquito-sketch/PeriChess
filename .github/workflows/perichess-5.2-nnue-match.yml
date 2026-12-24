@@ -1,0 +1,90 @@
+name: PeriChess 5.2 NNUE vs Stockfish 13 — 100 game tournament
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/perichess-5.2-nnue-match.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: perichess-5.2-nnue-match
+  cancel-in-progress: false
+
+jobs:
+  match:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout PeriChess 5.2 candidate
+        uses: actions/checkout@v4
+        with:
+          ref: perichess-5.2-architecture
+      - name: Download trained NNUE candidate
+        uses: actions/download-artifact@v4
+        with:
+          name: PeriChess-5.1-NNUE-candidate
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: 51570903347
+          path: artifacts/nnue
+      - name: Extract and embed model
+        run: |
+          python training/extract_embed_nnue.py --archive artifacts/nnue/PeriChess-NNUE-candidate.zip --output src/nnue_embedded.hpp
+      - name: Set up Python and chess dependency
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install python-chess
+        run: python -m pip install "python-chess==1.999"
+      - name: Build PeriChess 5.2
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          build/perichess --nnue-embedded-selftest
+      - name: Build official Stockfish 13
+        run: |
+          git clone --depth 1 --branch sf_13 https://github.com/official-stockfish/Stockfish.git stockfish13
+          make -C stockfish13/src -j2 build ARCH=x86-64
+          test -x stockfish13/src/stockfish
+      - name: Run 100 color-balanced NNUE games at 2 seconds per move
+        run: |
+          python tests/stockfish_nnue_match.py \
+            --perichess build/perichess \
+            --stockfish stockfish13/src/stockfish \
+            --nnue-file artifacts/nnue/candidate/perichess-stockfish-teacher.nnue \
+            --games 100 --move-time 2 --hash-mb 32 --threads 4 --max-plies 300 \
+            --pgn artifacts/perichess-5.2-nnue-vs-stockfish13.pgn \
+            --summary artifacts/match-summary-5.2-nnue.json
+      - name: Correct tournament metadata and analyze mistakes
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          pgn = Path("artifacts/perichess-5.2-nnue-vs-stockfish13.pgn")
+          pgn.write_text(pgn.read_text().replace("PeriChess 5.1.0", "PeriChess 5.2.0"), encoding="utf-8")
+          summary = Path("artifacts/match-summary-5.2-nnue.json")
+          data = json.loads(summary.read_text())
+          data["perichess_version"] = "5.2.0"
+          data["parallel_mode"] = "hybrid: 2 Lazy SMP workers + 2 bounded specialists"
+          data["nnue_embedded_in_build"] = True
+          summary.write_text(json.dumps(data, indent=2))
+          PY
+          python training/analyze_match_blunders.py \
+            --pgn artifacts/perichess-5.2-nnue-vs-stockfish13.pgn \
+            --engine stockfish13/src/stockfish \
+            --output artifacts/blunder-analysis-5.2-nnue.json \
+            --depth 10 --max-moves 1200 --hash-mb 128
+      - name: Upload PGN, score and mistake analysis
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-5.2-NNUE-vs-Stockfish13-100games
+          path: |
+            artifacts/perichess-5.2-nnue-vs-stockfish13.pgn
+            artifacts/match-summary-5.2-nnue.json
+            artifacts/blunder-analysis-5.2-nnue.json
+          if-no-files-found: error
+          retention-days: 30
