@@ -133,29 +133,40 @@ int staticExchange(const Position& position,const Move& first){
  while(depth>0){gains[depth-1]=-std::max(-gains[depth-1],gains[depth]);--depth;}
  return gains[0];
 }
-// Predict immediate opponent forcing ideas after a candidate move.
-// This is a tactical forecast (checks, profitable captures and newly exposed pieces),
-// not a guess about a human opponent's psychology.
-int predictedOpponentThreatPenalty(const Position& afterOurMove,int ourSide){
- if(afterOurMove.side!=-ourSide)return 0;
- int penalty=0;
+// Unified Tactical Safety (UTS): one report for material exposure, forcing checks
+// and immediate mate threats. It is an ordering signal, never an unconditional
+// material-sacrifice veto; only a proven mate-in-one is rejected at the root.
+struct UTSReport {
+ int captureLoss=0;
+ int checkingPressure=0;
+ bool forcedMate=false;
+ int orderingPenalty() const {
+  if(forcedMate)return MATE/2;
+  // Use max rather than sum: a checking capture must not be penalized twice.
+  return std::min(MATE/2,std::max(captureLoss,checkingPressure));
+ }
+};
+UTSReport unifiedTacticalSafety(const Position& afterOurMove,int ourSide){
+ UTSReport report;
+ if(afterOurMove.side!=-ourSide)return report;
  const auto replies=legal(afterOurMove);
  for(const Move& reply:replies){
-  const char victim=afterOurMove.b[reply.to];
+  // Include en-passant: its captured pawn is not on reply.to.
+  const char victim=reply.ep?(ourSide==1?'P':'p'):afterOurMove.b[reply.to];
   if(victim&&color(victim)==ourSide){
    const int see=staticExchange(afterOurMove,reply);
-   if(see>penalty)penalty=see;
+   report.captureLoss=std::max(report.captureLoss,see);
   }
   const Position next=play(afterOurMove,reply);
   if(check(next,ourSide)){
-   const auto evasions=legal(next);
-   if(evasions.empty())return MATE/2;
-   penalty=std::max(penalty,70);
+   if(legal(next).empty())report.forcedMate=true;
+   else report.checkingPressure=std::max(report.checkingPressure,70);
   }
-  // Do not penalize unrelated loose pieces here. The search evaluates the resulting
-  // position itself; this probe only records concrete profitable captures and checks.
  }
- return std::min(penalty,MATE/2);
+ return report;
+}
+int predictedOpponentThreatPenalty(const Position& afterOurMove,int ourSide){
+ return unifiedTacticalSafety(afterOurMove,ourSide).orderingPenalty();
 }
 uint64_t splitmix(uint64_t&x){uint64_t z=(x+=0x9e3779b97f4a7c15ULL);z=(z^(z>>30))*0xbf58476d1ce4e5b9ULL;z=(z^(z>>27))*0x94d049bb133111ebULL;return z^(z>>31);}
 struct Zobrist{uint64_t piece[12][128]{},side=0,castle[16]{},ep[128]{};Zobrist(){uint64_t s=0x5045524943484553ULL;for(auto&r:piece)for(auto&x:r)x=splitmix(s);side=splitmix(s);for(auto&x:castle)x=splitmix(s);for(auto&x:ep)x=splitmix(s);}};
@@ -260,16 +271,6 @@ int kingSafetyPenalty(const Position&p,int side){
  }
  penalty+=nearbyHeavy;
  return std::min(penalty,320);
-}
-int directHangingPenalty(const Position&p,const Move&m){
- const Position child=play(p,m);if(check(child,child.side))return 0;int worst=0;auto replies=legal(child);
- for(const Move&r:replies){if(!(child.b[r.to]||r.ep))continue;const int gain=staticExchange(child,r);if(gain>=150)worst=std::max(worst,gain);}
- return worst?std::min(650,100+worst*3/4):0;
-}
-bool givesOpponentMateInOne(const Position&p,const Move&m){
- const Position child=play(p,m);auto replies=legal(child);if(replies.empty())return false;
- for(const Move&r:replies){const Position after=play(child,r);if(check(after,p.side)&&legal(after).empty())return true;}
- return false;
 }
 int evaluate(const Position&p){
  if(useNNUE&&network.loaded)return network.eval(p);
@@ -540,26 +541,27 @@ struct Searcher{
     deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(budget);
    }
   }
-  // Root Validator vetoes only moves that demonstrably allow immediate checkmate.
-  std::vector<Move> rootVetoes;
-  if(report){auto candidates=root;std::stable_sort(candidates.begin(),candidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});const size_t verifyCount=std::min<size_t>(12,candidates.size());for(size_t i=0;i<verifyCount&&!stopped();++i)if(givesOpponentMateInOne(p,candidates[i]))rootVetoes.push_back(candidates[i]);if(rootVetoes.size()>=root.size())rootVetoes.clear();}
-  auto rootVetoed=[&](const Move&m){return std::any_of(rootVetoes.begin(),rootVetoes.end(),[&](const Move&v){return v.from==m.from&&v.to==m.to&&v.promotion==m.promotion;});};
-  std::vector<std::pair<Move,int>> rootThreats;
-  // Cheap SEE-based hanging-piece scan covers every root move; expensive threat
-  // forecasting stays bounded to the best eight candidates.
-  if(report&&threatAnalysis){rootThreats.reserve(root.size());for(const Move&m:root){if(stopped())break;const int direct=directHangingPenalty(p,m);if(direct>0)rootThreats.push_back({m,direct});}}
-  if(forecast&&threatAnalysis){
-   auto forecastCandidates=root;
-   std::stable_sort(forecastCandidates.begin(),forecastCandidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
-   const size_t forecastLimit=std::min<size_t>(8,forecastCandidates.size());
-   for(size_t i=0;i<forecastLimit;++i){
-    if(stopped())break;const Move&m=forecastCandidates[i];
-    const int predicted=predictedOpponentThreatPenalty(play(p,m),p.side);
-    auto found=std::find_if(rootThreats.begin(),rootThreats.end(),[&](const auto&x){return x.first.from==m.from&&x.first.to==m.to&&x.first.promotion==m.promotion;});
-    if(found==rootThreats.end()){if(predicted>0)rootThreats.push_back({m,predicted});}
-    else found->second=std::max(found->second,predicted);
+   // UTS is evaluated once per root candidate and shared by root ordering and
+   // the mate-safety validator. With ThreatAnalysis off, retain the bounded mate scan.
+   std::vector<Move> rootVetoes;
+   std::vector<std::pair<Move,int>> rootThreats;
+   if(report&&forecast){
+    auto candidates=root;
+    std::stable_sort(candidates.begin(),candidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
+    const size_t verifyCount=threatAnalysis?candidates.size():std::min<size_t>(12,candidates.size());
+    rootThreats.reserve(candidates.size());
+    for(size_t i=0;i<verifyCount&&!stopped();++i){
+     const Move&m=candidates[i];
+     const UTSReport safety=unifiedTacticalSafety(play(p,m),p.side);
+     if(safety.forcedMate)rootVetoes.push_back(m);
+     if(threatAnalysis){
+      const int risk=safety.orderingPenalty();
+      if(risk>0)rootThreats.push_back({m,risk});
+     }
+    }
+    if(rootVetoes.size()>=root.size())rootVetoes.clear();
    }
-  }
+   auto rootVetoed=[&](const Move&m){return std::any_of(rootVetoes.begin(),rootVetoes.end(),[&](const Move&v){return v.from==m.from&&v.to==m.to&&v.promotion==m.promotion;});};
   auto threatFor=[&](const Move& m){
    for(const auto& item:rootThreats)
     if(item.first.from==m.from&&item.first.to==m.to&&item.first.promotion==m.promotion)return item.second;
