@@ -8,7 +8,7 @@ import time
 engine = sys.argv[1]
 board = chess.Board()
 for move in ("b1c3", "d7d5", "g1f3", "d5d4", "c3b5", "a7a6",
-             "b5d4", "e7e5", "d4b3", "e5e4", "b3e5", "d8d5",
+             "b5d4", "e7e5", "d4b3", "e5e4", "f3e5", "d8d5",
              "d2d4", "f7f6", "c2c4", "d5e6"):
     board.push_uci(move)
 assert board.turn == chess.WHITE and board.piece_at(chess.E5) == chess.Piece(chess.KNIGHT, chess.WHITE)
