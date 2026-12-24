@@ -18,6 +18,7 @@ def main() -> int:
     parser.add_argument("--games", type=int, default=20)
     parser.add_argument("--move-time", type=float, default=2.0)
     parser.add_argument("--hash-mb", type=int, default=32)
+    parser.add_argument("--threads", type=int, choices=(1, 2, 3, 4), default=1)
     parser.add_argument("--max-plies", type=int, default=300)
     parser.add_argument("--pgn", type=Path, default=Path("artifacts/perichess-vs-stockfish13.pgn"))
     parser.add_argument("--summary", type=Path, default=Path("artifacts/match-summary.json"))
@@ -48,8 +49,8 @@ def main() -> int:
         ["d2d4", "f7f5", "c2c4", "g8f6"],
     ]
     try:
-        perichess.configure({"Hash": args.hash_mb})
-        stockfish.configure({"Hash": args.hash_mb})
+        perichess.configure({"Hash": args.hash_mb, "Threads": args.threads})
+        stockfish.configure({"Hash": args.hash_mb, "Threads": args.threads})
         for index in range(args.games):
             board = chess.Board()
             perichess_white = index % 2 == 0
@@ -60,7 +61,7 @@ def main() -> int:
                     raise RuntimeError(f"Invalid test opening move {uci}")
                 board.push(move)
             game = chess.pgn.Game()
-            game.headers["Event"] = "PeriChess 4.2.0 vs Stockfish 13"
+            game.headers["Event"] = "PeriChess 5.0.0 vs Stockfish 13"
             game.headers["Site"] = "GitHub Actions"
             game.headers["Round"] = str(index + 1)
             game.headers["OpeningSeed"] = " ".join(opening)
@@ -101,11 +102,12 @@ def main() -> int:
 
     args.pgn.write_text("\n\n".join(pgn_games) + "\n", encoding="utf-8")
     summary = {
-        "perichess_version": "4.2.0",
+        "perichess_version": "5.0.0",
         "opponent": "Stockfish 13",
         "games": args.games,
         "move_time_seconds": args.move_time,
         "hash_mb_each": args.hash_mb,
+        "perichess_threads": args.threads,
         "colors_balanced": True,
         "results_by_white_black": results,
         "perichess_wins_draws_losses": perichess_results,

@@ -1,6 +1,6 @@
 # PeriChess Engine
 
-## PeriChess 4.3.0 — experimental tactical-defense branch
+## PeriChess 5.0 — quad-core and bitboard development
 
 PeriChess is an independently developed C++20 UCI/OEX chess engine. This repository focuses on the engine, search, evaluation, regression tests and offline training tools; it does not include a chess GUI.
 
@@ -12,7 +12,7 @@ The engine already uses a minimax/negamax search tree with alpha-beta pruning. P
 
 The classical evaluator now blends middlegame and endgame scores using material phase. It includes material, piece centrality/activity, pawn advancement, passed-pawn bonuses, doubled and isolated pawn penalties, bishop-pair bonuses, rook open/semi-open file bonuses, seventh-rank rook activity and a basic king-shelter/king-centralization blend. An optional PCNNUE01 evaluator can still be loaded, but the currently trained outcome-labelled network remains experimental and is not enabled by default.
 
-These are meaningful improvements, not a claim of Stockfish-equivalent strength. The engine is still based on a 0x88 board representation and single-threaded search; a modern bitboard move generator, incremental NNUE accumulator, SIMD inference, parallel search and much stronger teacher-labelled training remain major future milestones.
+These are meaningful improvements, not a claim of Stockfish-equivalent strength. PeriChess 5.0 now maintains incremental 64-bit piece bitboards alongside its mailbox position, uses precomputed Magic Bitboard lookup tables for rook/bishop attacks, and generates slider plus knight/king moves from bitboard attack sets. Pawn move generation and parts of position handling still use the 0x88 mailbox representation; this is a staged hybrid migration.
 
 ### Opponent intelligence and king safety
 
@@ -22,6 +22,11 @@ The evaluator (including when experimental NNUE is enabled) also applies a king-
 
 Regression checks: `python tests/opponent_threat_smoke.py build/perichess
 python tests/tactical_exposure_regression.py build/perichess`.
+
+
+## PeriChess 5.0 development
+
+The `perichess-5.0-quadcore` branch now includes: four worker roles (authoritative search, independent exploration, tactical-defense probe and opponent-response search); atomic stop/node coordination; root-move hints; age/depth-aware TT replacement; 1–4 thread UCI configuration; incremental classical material/PST/phase accumulators; bitboard-based NNUE feature gathering; checking-move ordering; optional `ThreatAnalysis`; hybrid bitboard/0x88 move generation; and exhaustive Magic Bitboard, perft and incremental-evaluation consistency tests. The NNUE hidden-layer accumulator is still recomputed from the bitboard feature set on each evaluation rather than incrementally updated. This remains a development branch until current CI, Android OEX and controlled tournament gates complete.
 
 ## Build
 
@@ -36,7 +41,9 @@ The executable is `build/perichess` (Linux/macOS) or `build/Release/perichess.ex
 
 ## UCI options
 
-- `Hash`: transposition table allocation in MiB (1–2048).
+- `Hash`: transposition table allocation in MiB (1–2048; divided across active workers).
+- `Threads`: worker count (1–4; default 1).
+- `ThreatAnalysis`: enable/disable root tactical forecasting.
 - `UseNNUE`: enable a successfully loaded PeriChess PCNNUE01 network.
 - `EvalFile`: path to a compatible `.nnue` file.
 - `Clear Hash`: clear the persistent transposition table.
@@ -57,7 +64,7 @@ python tests/uci_nps_smoke.py build/perichess
 python -m py_compile training/annotate_pgn_stockfish.py training/train_nnue_teacher.py training/analyze_match_blunders.py
 ```
 
-CI builds Linux and Windows engines, validates trainer syntax, checks legal move generation/perft, UCI search and NNUE loading. Android CI packages the UCI/OEX engine for four ABIs.
+CI builds Linux and Windows engines, validates trainer syntax, exhaustively checks Magic Bitboard occupancies, start-position and Kiwipete perft, incremental classical-evaluation caches, UCI/Threads behavior, tactical regressions and NNUE feature mapping. The NPS benchmark compares 1, 2, 3 and 4 threads on the same position set. Android CI packages the UCI/OEX engine for four ABIs.
 
 ## Learning database
 
@@ -67,7 +74,7 @@ Do not blindly add duplicates or treat every position as an equally good target.
 
 ## Android
 
-The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 4.3.0 uses versionCode 43.
+The Android package is a UCI/OEX engine provider for Chessis, not a standalone chess GUI. Its package/application ID remains `org.perichess.oex` to preserve compatibility with existing installs. Version 5.0.0 uses versionCode 50.
 
 ## Benchmark status
 
@@ -78,4 +85,4 @@ A 100-game, color-balanced Stockfish 13 validation is configured at equal 2-seco
 
 The branch perichess-4.0-complete-roadmap integrates SEE-aware move ordering, attacked-destination safety ordering, passed-pawn king-distance terms in endgames, and an optional weighted opening-book interface. The opening book is optional and disabled by default; see docs/OPENING_BOOK.md for its format. See docs/PERI_CHESS_4_ROADMAP.md for a clear implemented-versus-pending checklist and docs/OPENING_BOOK.md for the book format.
 
-Important: the branch is still based on the 0x88 board and single-threaded search. Bitboards, parallel search, a full tactical-motif detector, tablebase integration, and Stockfish teacher-labelled NNUE training are not yet complete. The engine must pass CI and controlled matches before any strength claim or release.
+Important: PeriChess 5.0 is a development branch. The representation remains hybrid (bitboards plus mailbox), and parallel search is an early four-role coordinator rather than a mature shared-TT SMP engine. The NNUE accumulator is not yet incremental, tablebase integration is absent, and the Stockfish teacher-labelled network remains experimental. The engine must pass the latest CI, OEX verification and controlled color-balanced matches before any strength claim or release.

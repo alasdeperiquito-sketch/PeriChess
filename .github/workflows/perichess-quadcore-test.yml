@@ -1,0 +1,159 @@
+name: PeriChess 4-worker scaling test
+
+on:
+  workflow_dispatch:
+    inputs:
+      movetime_ms:
+        description: "Search time per position and thread setting"
+        required: true
+        default: "5000"
+        type: choice
+        options: ["2000", "5000", "10000"]
+      repeats:
+        description: "Repeats per position"
+        required: true
+        default: "2"
+        type: choice
+        options: ["1", "2", "3"]
+  push:
+    branches:
+      - perichess-5.0-quadcore
+    paths:
+      - "src/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/perichess-quadcore-test.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perichess-quadcore-test
+  cancel-in-progress: false
+
+jobs:
+  scaling:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build release engine
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          test -x build/perichess
+
+      - name: Benchmark Threads 1, 2, 3 and 4
+        env:
+          MOVETIME_MS: \${{ inputs.movetime_ms || '5000' }}
+          REPEATS: \${{ inputs.repeats || '2' }}
+        run: |
+          mkdir -p artifacts
+          python - <<'PY'
+          import csv, json, os, re, statistics, subprocess
+          from pathlib import Path
+
+          engine = str(Path("build/perichess").resolve())
+          movetime = int(os.environ["MOVETIME_MS"])
+          repeats = int(os.environ["REPEATS"])
+          positions = [
+              ("start", "startpos"),
+              ("open_center", "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7"),
+              ("tactical", "r2q1rk1/ppp2ppp/2npbn2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 8"),
+              ("queen_attack", "r1bq1rk1/ppp2ppp/2n2n2/2bpp3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7"),
+              ("rook_endgame", "8/5pk1/6p1/3p4/3P4/5P2/5KPP/8 w - - 0 35"),
+              ("pawn_endgame", "8/8/4k3/3p4/3P4/4K3/8/8 w - - 0 1"),
+              ("complex_center", "r2q1rk1/pp1n1ppp/2pbpn2/3p4/2PP4/2N1PN2/PP1B1PPP/R2Q1RK1 w - - 0 9"),
+              ("queenless", "r2r2k1/pp2qppp/2n1bn2/2pp4/3P4/2P1PN2/PP1N1PPP/R2QR1K1 w - - 0 14"),
+          ]
+
+          def run_one(threads, name, fen, repeat):
+              p = subprocess.Popen([engine], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, bufsize=1)
+              def send(s):
+                  p.stdin.write(s + "\n")
+                  p.stdin.flush()
+              try:
+                  send("uci")
+                  while True:
+                      line = p.stdout.readline()
+                      if not line:
+                          raise RuntimeError("Engine ended during UCI handshake")
+                      if "uciok" in line:
+                          break
+                  send(f"setoption name Threads value {threads}")
+                  send("setoption name Hash value 256")
+                  send("isready")
+                  while "readyok" not in p.stdout.readline():
+                      pass
+                  send("ucinewgame")
+                  send("position startpos" if fen == "startpos" else "position fen " + fen)
+                  send(f"go movetime {movetime}")
+                  last = None
+                  bestmove = None
+                  while True:
+                      line = p.stdout.readline()
+                      if not line:
+                          break
+                      if line.startswith("info ") and " nodes " in line and " time " in line:
+                          m = re.search(r"depth (\d+).*?nodes (\d+).*?time (\d+)", line)
+                          if m:
+                              last = tuple(map(int, m.groups()))
+                      if line.startswith("bestmove "):
+                          bestmove = line.split()[1]
+                          break
+                  if not last or last[1] <= 0:
+                      raise RuntimeError(f"No valid UCI stats: threads={threads}, {name}, bestmove={bestmove}")
+                  depth, nodes, elapsed = last
+                  return {"threads": threads, "position": name, "repeat": repeat,
+                          "depth": depth, "nodes": nodes, "time_ms": elapsed,
+                          "nps": round(nodes * 1000 / max(elapsed, 1)), "bestmove": bestmove}
+              finally:
+                  try:
+                      send("quit")
+                      p.wait(timeout=5)
+                  except Exception:
+                      p.kill()
+
+          rows = []
+          for threads in (1, 2, 3, 4):
+              for repeat in range(1, repeats + 1):
+                  for name, fen in positions:
+                      row = run_one(threads, name, fen, repeat)
+                      rows.append(row)
+                      print(f"Threads={threads} {name} repeat={repeat}: depth={row['depth']} nodes={row['nodes']} NPS={row['nps']} bestmove={row['bestmove']}")
+
+          groups = {}
+          for t in (1, 2, 3, 4):
+              vals = [r["nps"] for r in rows if r["threads"] == t]
+              groups[str(t)] = {
+                  "mean_nps": round(statistics.mean(vals)),
+                  "median_nps": round(statistics.median(vals)),
+                  "min_nps": min(vals), "max_nps": max(vals), "samples": len(vals)
+              }
+          base = groups["1"]["mean_nps"]
+          for t in ("1", "2", "3", "4"):
+              groups[t]["speedup_vs_1_thread"] = round(groups[t]["mean_nps"] / base, 3) if base else None
+          summary = {
+              "engine": "PeriChess 5.0 quad-core branch",
+              "runner": "GitHub-hosted ubuntu-latest; hardware varies and is not the user's laptop",
+              "movetime_ms": movetime, "repeats_per_position": repeats,
+              "positions": len(positions), "thread_results": groups, "raw_results": rows,
+              "interpretation": "NPS scaling only; it does not prove stronger chess. Strength needs paired games."
+          }
+          Path("artifacts/quadcore-summary.json").write_text(json.dumps(summary, indent=2))
+          with open("artifacts/quadcore-results.csv", "w", newline="") as f:
+              w = csv.DictWriter(f, fieldnames=rows[0].keys())
+              w.writeheader()
+              w.writerows(rows)
+          print("THREAD SCALING SUMMARY")
+          for t, result in groups.items():
+              print(f"{t} thread(s): mean NPS={result['mean_nps']} speedup={result['speedup_vs_1_thread']}x")
+          PY
+
+      - name: Upload benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: PeriChess-quadcore-scaling
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 30
