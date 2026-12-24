@@ -130,6 +130,48 @@ def analyze_game(
     return records
 
 
+def fetch_existing_hashes(
+    session: requests.Session,
+    url: str,
+    secret: str,
+    page_size: int = 1000,
+) -> set[str]:
+    """Fetch stored PGN hashes so repeated runs evaluate only new games."""
+    endpoint = url.rstrip("/") + "/rest/v1/engine_games"
+    base_headers = {
+        "apikey": secret,
+        "Accept": "application/json",
+        "Range-Unit": "items",
+    }
+    hashes: set[str] = set()
+    offset = 0
+    while True:
+        headers = {**base_headers, "Range": f"{offset}-{offset + page_size - 1}"}
+        response = session.get(
+            endpoint,
+            params={"select": "pgn_sha256"},
+            headers=headers,
+            timeout=60,
+        )
+        if response.status_code in (401, 403):
+            raise RuntimeError(
+                "Supabase rejected SUPABASE_SECRET_KEY while reading existing game hashes."
+            )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, list):
+            raise RuntimeError("Unexpected Supabase response while reading existing game hashes.")
+        hashes.update(
+            str(item["pgn_sha256"])
+            for item in payload
+            if isinstance(item, dict) and item.get("pgn_sha256")
+        )
+        if len(payload) < page_size:
+            break
+        offset += page_size
+    return hashes
+
+
 def post_batch(
     session: requests.Session,
     url: str,
@@ -189,7 +231,7 @@ def main() -> int:
         print("Stockfish binary not found on runner.", file=sys.stderr)
         return 2
 
-    accepted = skipped = inserted = positions_total = 0
+    accepted = skipped = duplicates = inserted = positions_total = 0
     batches: list[dict[str, Any]] = []
     report: dict[str, Any] = {
         "source": SOURCE,
@@ -198,13 +240,18 @@ def main() -> int:
         "stockfish_binary": engine_path,
         "games_evaluated": 0,
         "games_skipped": 0,
+        "duplicates_skipped": 0,
+        "existing_games_before_run": 0,
         "rows_inserted": 0,
         "positions_evaluated": 0,
         "labels": {"best_or_good": 0, "inaccuracy": 0, "mistake": 0, "blunder": 0},
     }
 
     session = requests.Session()
-    print(f"Starting Stockfish teacher: depth={args.depth}, threads={args.threads}, target={args.max_games}")
+    existing_hashes = fetch_existing_hashes(session, url, secret)
+    report["existing_games_before_run"] = len(existing_hashes)
+    print(f"Found {len(existing_hashes)} existing games; duplicate PGNs will be skipped before Stockfish analysis.")
+    print(f"Starting Stockfish teacher: depth={args.depth}, threads={args.threads}, target={args.max_games} new games")
     with chess.engine.SimpleEngine.popen_uci(engine_path, timeout=120) as teacher:
         options = teacher.options
         config: dict[str, Any] = {}
@@ -235,6 +282,9 @@ def main() -> int:
                 continue
             game, pgn = built
             digest = hashlib.sha256(pgn.encode("utf-8")).hexdigest()
+            if digest in existing_hashes:
+                duplicates += 1
+                continue
             game_id = digest[:20]
             try:
                 positions = analyze_game(game, teacher, args.depth, game_id)
@@ -261,12 +311,13 @@ def main() -> int:
                 "pgn_sha256": digest,
             })
             accepted += 1
+            existing_hashes.add(digest)
 
             if len(batches) >= args.batch_size:
                 inserted += post_batch(session, url, secret, batches)
                 batches.clear()
             if accepted % 25 == 0:
-                print(f"Progress: games={accepted}/{args.max_games}, skipped={skipped}, positions={positions_total}, inserted={inserted}")
+                print(f"Progress: new_games={accepted}/{args.max_games}, duplicates={duplicates}, invalid_skipped={skipped}, positions={positions_total}, inserted={inserted}")
             if accepted >= args.max_games:
                 break
 
@@ -276,6 +327,7 @@ def main() -> int:
     report.update({
         "games_evaluated": accepted,
         "games_skipped": skipped,
+        "duplicates_skipped": duplicates,
         "rows_inserted": inserted,
         "positions_evaluated": positions_total,
     })
