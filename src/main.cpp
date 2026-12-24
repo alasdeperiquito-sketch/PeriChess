@@ -289,7 +289,7 @@ std::vector<TTEntry> globalTT;uint8_t currentGeneration=0;
 std::mutex outputMutex;
 struct Searcher{
  std::vector<TTEntry>&tt;std::array<std::array<Move,2>,MAX_PLY>killers{};int history[2][128][128]{};std::atomic<bool>&stop;std::chrono::steady_clock::time_point deadline{};bool timed=false;uint64_t nodes=0,nodeLimit=0;Move rootBest{};std::vector<uint64_t> repetition;uint8_t generation=0;std::atomic<uint32_t>* sharedRootHint=nullptr;std::atomic<uint64_t>* sharedNodes=nullptr;
- explicit Searcher(size_t mb,std::vector<TTEntry>& table,std::atomic<bool>&s,uint64_t limit,const std::vector<uint64_t>& prior,uint8_t gen,std::atomic<uint32_t>* hint,std::atomic<uint64_t>* nodeCounter):tt(table),stop(s),nodeLimit(limit),repetition(prior),generation(gen),sharedRootHint(hint),sharedNodes(nodeCounter){size_t entries=std::max<size_t>(1,mb*1024*1024/sizeof(TTEntry));if(tt.size()!=entries)tt.assign(entries,TTEntry{});}
+ explicit Searcher(size_t mb,std::vector<TTEntry>& table,std::atomic<bool>&s,uint64_t limit,const std::vector<uint64_t>& prior,uint8_t gen,std::atomic<uint32_t>* hint,std::atomic<uint64_t>* nodeCounter):tt(table),stop(s),nodeLimit(limit),repetition(prior),generation(gen),sharedRootHint(hint),sharedNodes(nodeCounter){size_t entries=std::max<size_t>(4,(mb*1024*1024/sizeof(TTEntry)/4)*4);if(tt.size()!=entries)tt.assign(entries,TTEntry{});}
  bool stopped(){if(stop.load())return true;if(nodeLimit&&(sharedNodes?sharedNodes->load(std::memory_order_relaxed):nodes)>=nodeLimit){stop.store(true);return true;}if(timed&&((nodes&2047)==0)&&std::chrono::steady_clock::now()>=deadline){stop.store(true);return true;}return false;}
  bool repeated(uint64_t k)const{return std::count(repetition.begin(),repetition.end(),k)>=2;}
  int moveSafetyPenalty(const Position&p,const Move&m) const {
@@ -320,7 +320,7 @@ struct Searcher{
   if(!capture&&!m.promotion&&ply<4){const Position child=play(p,m);if(check(child,-p.side))return 1050000+history[p.side==1?0:1][m.from][m.to];}
   return history[p.side==1?0:1][m.from][m.to]-moveSafetyPenalty(p,m)*8;
  }
- int qsearch(const Position&p,int alpha,int beta,int ply){if(ply>=MAX_PLY-1)return evaluate(p);if(stopped())return 0;++nodes;if(sharedNodes)sharedNodes->fetch_add(1,std::memory_order_relaxed);uint64_t key=hash(p);if(repeated(key))return 0;repetition.push_back(key);struct PopQ{std::vector<uint64_t>&v;~PopQ(){v.pop_back();}} pop{repetition};bool chk=check(p,p.side);int stand=chk?-INF:evaluate(p);if(!chk){if(stand>=beta)return beta;if(stand>alpha)alpha=stand;}auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;if(!chk)ms.erase(std::remove_if(ms.begin(),ms.end(),[&](const Move&m){const bool capture=m.ep||p.b[m.to];const bool promotion=m.promotion!=0;const bool boundedQuietCheck=ply<4&&!capture&&!promotion&&check(play(p,m),-p.side);return !capture&&!promotion&&!boundedQuietCheck;}),ms.end());std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,{},ply)>scoreMove(p,b,{},ply);});for(auto&m:ms){int sc=-qsearch(play(p,m),-beta,-alpha,ply+1);if(sc>=beta)return beta;if(sc>alpha)alpha=sc;}return alpha;}
+ int qsearch(const Position&p,int alpha,int beta,int ply){if(ply>=MAX_PLY-1)return evaluate(p);if(stopped())return 0;++nodes;if(sharedNodes)sharedNodes->fetch_add(1,std::memory_order_relaxed);uint64_t key=hash(p);if(repeated(key))return 0;repetition.push_back(key);struct PopQ{std::vector<uint64_t>&v;~PopQ(){v.pop_back();}} pop{repetition};bool chk=check(p,p.side);int stand=chk?-INF:evaluate(p);if(!chk){if(stand>=beta)return beta;if(stand>alpha)alpha=stand;}auto ms=legal(p);if(ms.empty())return chk?-MATE+ply:0;if(!chk)ms.erase(std::remove_if(ms.begin(),ms.end(),[&](const Move&m){const bool capture=m.ep||p.b[m.to];const bool promotion=m.promotion!=0;const bool boundedQuietCheck=ply<4&&!capture&&!promotion&&check(play(p,m),-p.side);return !capture&&!promotion&&!boundedQuietCheck;}),ms.end());std::stable_sort(ms.begin(),ms.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,{},ply)>scoreMove(p,b,{},ply);});for(auto&m:ms){Position child=play(p,m);const bool capture=m.ep||p.b[m.to];if(!chk&&capture&&!m.promotion&&!check(child,-p.side)&&staticExchange(p,m)<0)continue;int sc=-qsearch(child,-beta,-alpha,ply+1);if(sc>=beta)return beta;if(sc>alpha)alpha=sc;}return alpha;}
  int search(const Position&p,int depth,int alpha,int beta,int ply,bool allowNull=true){
   if(stopped())return 0;
   ++nodes;if(sharedNodes)sharedNodes->fetch_add(1,std::memory_order_relaxed);
@@ -334,8 +334,26 @@ struct Searcher{
   uint64_t key=repKey^((uint64_t)std::min(p.half,100)*0x9e3779b97f4a7c15ULL);
   bool chk=check(p,p.side);
   if(chk)++depth;
+  // Mate-distance pruning avoids searching scores beyond the closest possible mate.
+  alpha=std::max(alpha,-MATE+ply);
+  beta=std::min(beta,MATE-ply-1);
+  if(alpha>=beta)return alpha;
   const int originalAlpha=alpha;
-  TTEntry&e=tt[key%tt.size()];
+  const size_t clusterCount=std::max<size_t>(1,tt.size()/4);
+  const size_t clusterBase=(key%clusterCount)*4;
+  TTEntry* selected=nullptr;
+  TTEntry* replacement=nullptr;
+  int worstQuality=1000000;
+  for(size_t i=0;i<4;++i){
+   TTEntry& candidate=tt[clusterBase+i];
+   if(candidate.key==key){selected=&candidate;break;}
+   if(candidate.key==0){selected=&candidate;break;}
+   const int age=(uint8_t)(generation-candidate.generation);
+   const int quality=candidate.depth-age*8;
+   if(quality<worstQuality){worstQuality=quality;replacement=&candidate;}
+  }
+  if(!selected)selected=replacement;
+  TTEntry&e=*selected;
   Move ttMove{};
   if(e.key==key){
    ttMove=e.best;
@@ -401,7 +419,8 @@ struct Searcher{
    }
   }
   if(searched==0)best=staticEval;
-  const int replacementMargin=e.generation==generation?2:0;
+  const int entryAge=(uint8_t)(generation-e.generation);
+  const int replacementMargin=entryAge>1?8:2;
   if(e.key==key||e.key==0||depth>=e.depth-replacementMargin){
    int stored=best;
    if(stored>MATE-1000)stored+=ply;else if(stored< -MATE+1000)stored-=ply;
