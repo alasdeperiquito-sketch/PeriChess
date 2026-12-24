@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Extract the latest PCNNUE01 candidate from a downloaded Actions artifact."""
+"""Extract the trained PCNNUE01 model from a downloaded GitHub Actions artifact."""
 import argparse
+import io
 import zipfile
 from pathlib import Path
 
@@ -8,17 +9,18 @@ p = argparse.ArgumentParser()
 p.add_argument("--archive", type=Path, required=True)
 p.add_argument("--output", type=Path, required=True)
 a = p.parse_args()
-with zipfile.ZipFile(a.archive) as outer:
-    inner_name = next((n for n in outer.namelist() if n.endswith("PeriChess-NNUE-candidate.zip")), None)
-    if not inner_name:
-        raise SystemExit("Missing PeriChess-NNUE-candidate.zip in Actions artifact")
-    inner_bytes = outer.read(inner_name)
-import io
-with zipfile.ZipFile(io.BytesIO(inner_bytes)) as inner:
-    model_name = next((n for n in inner.namelist() if n.endswith("perichess-stockfish-teacher.nnue")), None)
-    if not model_name:
-        raise SystemExit("Missing trained PCNNUE01 model")
-    model = inner.read(model_name)
+raw = a.archive.read_bytes()
+def find_model(blob):
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        names = z.namelist()
+        model_name = next((n for n in names if n.endswith("perichess-stockfish-teacher.nnue")), None)
+        if model_name:
+            return z.read(model_name)
+        nested_name = next((n for n in names if n.endswith("PeriChess-NNUE-candidate.zip")), None)
+        if nested_name:
+            return find_model(z.read(nested_name))
+    raise SystemExit("No trained PCNNUE01 model found in downloaded artifact")
+model = find_model(raw)
 if len(model) != 205084 or model[:8] != b"PCNNUE01":
     raise SystemExit(f"Unexpected PCNNUE01 model ({len(model)} bytes)")
 a.output.parent.mkdir(parents=True, exist_ok=True)
