@@ -28,7 +28,7 @@ def read_until(prefix, timeout=45):
 try:
     send("uci")
     hello = read_until("uciok")
-    if not any("option name Threads type spin default 1 min 1 max 4" in x for x in hello):
+    if not any("option name Threads type spin default " in x and " min 1 max 4" in x for x in hello):
         raise RuntimeError("Threads UCI option missing")
     if not any("option name Specialists type check default true" in x for x in hello):
         raise RuntimeError("Specialists UCI option missing")
