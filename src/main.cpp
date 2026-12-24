@@ -267,6 +267,11 @@ int kingSafetyPenalty(const Position&p,int side){
  penalty+=nearbyHeavy;
  return std::min(penalty,320);
 }
+int directHangingPenalty(const Position&p,const Move&m){
+ const Position child=play(p,m);if(check(child,child.side))return 0;int worst=0;auto replies=legal(child);
+ for(const Move&r:replies){if(!(child.b[r.to]||r.ep))continue;const int gain=staticExchange(child,r);if(gain>=150)worst=std::max(worst,gain);}
+ return worst?std::min(650,100+worst*3/4):0;
+}
 bool givesOpponentMateInOne(const Position&p,const Move&m){
  const Position child=play(p,m);auto replies=legal(child);if(replies.empty())return false;
  for(const Move&r:replies){const Position after=play(child,r);if(check(after,p.side)&&legal(after).empty())return true;}
@@ -541,7 +546,7 @@ struct Searcher{
    std::stable_sort(forecastCandidates.begin(),forecastCandidates.end(),[&](const Move&a,const Move&b){return scoreMove(p,a,rootBest,0)>scoreMove(p,b,rootBest,0);});
    const size_t forecastLimit=std::min<size_t>(8,forecastCandidates.size());
    rootThreats.reserve(forecastLimit);
-   for(size_t i=0;i<forecastLimit;++i){if(stopped())break;const Move&m=forecastCandidates[i];rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)});}
+   for(size_t i=0;i<forecastLimit;++i){if(stopped())break;const Move&m=forecastCandidates[i];rootThreats.push_back({m,predictedOpponentThreatPenalty(play(p,m),p.side)+directHangingPenalty(p,m)});}
   }
   auto threatFor=[&](const Move& m){
    for(const auto& item:rootThreats)
