@@ -612,7 +612,7 @@ struct Searcher{
 };
 bool nnueAccumulatorSelfTest(){
  if(!network.loaded)return false;Position p;if(!loadFen(p,START_FEN))return false;uint64_t rng=0x9e3779b97f4a7c15ULL;
- for(int ply=0;ply<1200;++ply){if(!p.nnueAccValid||p.nnueVersion!=network.version)return false;const int incremental=network.eval(p),full=network.evalFull(p);if(std::abs(incremental-full)>2)return false;auto ms=legal(p);if(ms.empty()){if(!loadFen(p,START_FEN))return false;continue;}rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;p=play(p,ms[(size_t)(rng%ms.size())]);}return true;
+ for(int ply=0;ply<1200;++ply){if(!p.nnueAccValid||p.nnueVersion!=network.version)return false;const int incremental=network.eval(p),full=network.evalFull(p);if(std::abs(incremental-full)>2){std::cerr<<"NNUE_ACC_MISMATCH ply="<<ply<<" side="<<p.side<<" incremental="<<incremental<<" full="<<full<<" version="<<p.nnueVersion<<"/"<<network.version<<std::endl;return false;}auto ms=legal(p);if(ms.empty()){if(!loadFen(p,START_FEN))return false;continue;}rng^=rng<<13;rng^=rng>>7;rng^=rng<<17;p=play(p,ms[(size_t)(rng%ms.size())]);}return true;
 }
 bool evalCacheSelfTest(){
  auto validCache=[](const Position&p){return p.baseMG==recomputeBaseMG(p)&&p.baseEG==recomputeBaseEG(p)&&p.phase==recomputePhase(p);};
