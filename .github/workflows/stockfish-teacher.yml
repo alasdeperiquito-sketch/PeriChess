@@ -55,6 +55,9 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "python-chess==1.999" "datasets==3.3.2" "requests==2.32.3"
 
+      - name: Test canonical game deduplication
+        run: python tests/test_training_dedupe.py
+
       - name: Check Supabase secret
         env:
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
@@ -68,6 +71,7 @@ jobs:
         env:
           SUPABASE_URL: https://jpojxlmbetbkygryvnsg.supabase.co
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           python training/evaluate_and_upload.py \
             --max-games "${{ inputs.max_games }}" \

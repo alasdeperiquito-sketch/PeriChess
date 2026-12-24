@@ -30,8 +30,8 @@ def until(prefix, timeout=30):
     raise RuntimeError(f"Timeout waiting for {prefix}: {seen}")
 try:
     send("uci"); hello = until("uciok")
-    if not any("id name PeriChess 5.2.1" in x for x in hello):
-        raise RuntimeError("Engine identity is not 5.2.1")
+    if not any("id name PeriChess 5.2.2" in x for x in hello):
+        raise RuntimeError("Engine identity is not 5.2.2")
     send("setoption name Threads value 4")
     send("setoption name Specialists value true")
     send("setoption name UseNNUE value true")
